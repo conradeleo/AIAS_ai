@@ -190,6 +190,19 @@ details.wk > summary:hover { background: #f5f7f9; }
 .wk-title { font-weight: 500; }
 .wk-ms { font-size: 13px; color: var(--muted); }
 details.wk ul { margin: 0; padding: 0 18px 14px 114px; font-size: 15px; }
+/* watch it run */
+.gui-grid { display: grid; grid-template-columns: repeat(auto-fit, minmax(300px, 1fr)); gap: 18px; margin: 20px 0 30px; }
+.gui { background: var(--panel); border: 1px solid var(--rule); border-radius: 6px; overflow: hidden; display: flex; flex-direction: column; }
+.gui img { display: block; width: 100%; height: auto; border-bottom: 1px solid var(--rule); background: #1e1e1e; aspect-ratio: 1400 / 860; object-fit: cover; object-position: top left; }
+.gui .body { padding: 14px 18px 16px; }
+.gui p { margin: 4px 0 10px; font-size: 15px; }
+.gui .by { font-size: 13.5px; color: var(--muted); margin: 0 0 6px; }
+.btns { display: flex; flex-wrap: wrap; gap: 8px; }
+a.btn { display: inline-block; padding: 8px 12px; border-radius: 4px; background: var(--trace); color: #fff; text-decoration: none; font-weight: 500; font-size: 14.5px; }
+a.btn.alt { background: transparent; color: var(--trace); border: 1.5px solid var(--trace); padding: 6.5px 10.5px; }
+a.btn:hover { filter: brightness(1.1); }
+.jump { margin: 18px 0 0; font-size: 16px; }
+.jump a { margin-right: 18px; }
 /* cross-simulator */
 .xs-table td.yes { color: var(--pass); font-weight: 600; }
 .xs-table td.no { color: var(--fail); font-weight: 600; }
@@ -220,6 +233,7 @@ footer p { margin: 0 0 6px; max-width: 90ch; }
   <p class="lede">A semester of building a pipelined RISC-V core with AI, and the platform that now re-checks it.
     Agents propose and check work, but a result only counts when a real EDA tool ran and the evidence survives an
     independent review. Everything below comes from recorded runs and the course's own reports.</p>
+  <p class="jump"><a href="#semester">Milestones and weekly reports</a><a href="#watch">Watch the programs run in other web GUIs</a><a href="#runs">Recorded platform runs</a></p>
   <div class="scope" role="figure" aria-labelledby="scope-cap">
     <p class="scope-caption" id="scope-cap">State traces of every task in the latest recorded run, one lane per task.
       Select a lane to open its record.</p>
@@ -286,6 +300,48 @@ footer p { margin: 0 0 6px; max-width: 90ch; }
 
 <section class="wrap" id="xsim">
   <h2>Same program, five simulators</h2>
+  <h3 id="watch" style="margin-top:6px">Watch it run in their web GUIs</h3>
+  <p class="prose">Each button opens one of the original web tools with a program from this experiment already loaded and
+    running. They are hosted on this site as unmodified copies, apart from a small change listed in the
+    <a href="run/NOTICE.md">notice</a>, under their own MIT licenses. The originals are linked under each card.</p>
+  <div class="gui-grid">
+    <div class="gui">
+      <a href="run/rueda/index.html#ex=xsim_veryl&amp;run=1"><img src="img/rueda-veryl-wave.png" alt="rueda IDE: the sort program's test passing on the RV32I single-cycle CPU, with its waveform: data memory being swapped into order" loading="lazy"></a>
+      <div class="body">
+        <h3>On rueda's RV32I CPU (Veryl RTL)</h3>
+        <p class="by">rueda web IDE by ccc-eda</p>
+        <p>The sort and dot machine code sit in ROMs of rueda's single-cycle CPU. The tests check data memory, and the
+          Waveform tab shows the sort swapping values into place.</p>
+        <div class="btns"><a class="btn" href="run/rueda/index.html#ex=xsim_veryl&amp;run=1">Run on the CPU</a>
+          <a class="btn alt" href="https://ccc-eda.github.io/rueda/web/dist/index.html">Original IDE</a></div>
+      </div>
+    </div>
+    <div class="gui">
+      <a href="run/rueda/index.html#ex=xsim_fluxa&amp;run=1"><img src="img/rueda-fluxa.png" alt="rueda IDE: three tests passing on the Fluxa RV32I pipeline" loading="lazy"></a>
+      <div class="body">
+        <h3>On rueda's Fluxa RV32I pipeline</h3>
+        <p class="by">rueda web IDE by ccc-eda</p>
+        <p>The same three programs passed to the pipeline's own <code>run()</code>; the Output tab prints the trap cause,
+          retired instructions, decode waits and all 32 registers.</p>
+        <div class="btns"><a class="btn" href="run/rueda/index.html#ex=xsim_fluxa&amp;run=1">Run on the pipeline</a>
+          <a class="btn alt" href="https://ccc-eda.github.io/rueda/web/dist/index.html#ex=fx_rv32i">Original example</a></div>
+      </div>
+    </div>
+    <div class="gui">
+      <a href="run/co/rvemu.html?src=programs/sort.s&amp;run=1"><img src="img/co-rvemu-sort.png" alt="nand2tetris RISC-V emulator: the sort program halted, registers and the sorted data at 0x20000" loading="lazy"></a>
+      <div class="body">
+        <h3>In the nand2tetris RISC-V emulator</h3>
+        <p class="by">co web environment by 陳鍾誠</p>
+        <p>Source, machine code with the current instruction highlighted, all 32 registers, and the data memory at
+          0x20000. Use Step and Reset to walk through the program.</p>
+        <div class="btns"><a class="btn" href="run/co/rvemu.html?src=programs/sum.s&amp;run=1">sum</a>
+          <a class="btn" href="run/co/rvemu.html?src=programs/sort.s&amp;run=1">sort</a>
+          <a class="btn" href="run/co/rvemu.html?src=programs/dot.s&amp;run=1">dot</a>
+          <a class="btn alt" href="https://ccc115a.github.io/co/nand2tetris/_web_eda/dist/rvemu.html">Original</a></div>
+      </div>
+    </div>
+  </div>
+  <h3>Results side by side</h3>
   <p class="prose">The same RV32I machine code was run on this course's core and on the simulators of the two projects
     described in the next section: three programs and one seeded-bug control. A program passes when every simulator ends
     with the same result registers and, where the simulator can dump memory, the same data.</p>
