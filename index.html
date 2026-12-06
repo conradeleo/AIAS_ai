@@ -133,10 +133,30 @@ td.ok { color: var(--pass); font-weight: 600; }
 td.bad { color: var(--fail); font-weight: 600; }
 td code { word-break: break-all; }
 .tablewrap { overflow-x: auto; }
+.sr-only { position: absolute; width: 1px; height: 1px; overflow: hidden; clip: rect(0 0 0 0); white-space: nowrap; }
 .kv { font-size: 15px; margin: 6px 0 12px; }
 
 .compare td, .compare th { font-size: 15px; }
 .compare td.num { font-variant-numeric: tabular-nums; }
+/* ecosystem map */
+.map { margin-top: 22px; overflow-x: auto; background: var(--panel); border: 1px solid var(--rule); border-radius: 6px; }
+.map table { margin: 0; min-width: 820px; font-size: 14px; }
+.map th[scope="col"] { font: 600 16px/1.2 var(--cond); color: var(--ink); padding: 14px 12px 4px; vertical-align: bottom; }
+.map th[scope="col"] small { display: block; font: 400 12.5px/1.3 var(--sans); color: var(--muted); margin-top: 3px; }
+.map th[scope="col"].mine { border-top: 4px solid var(--trace); }
+.map th[scope="row"] { font-weight: 600; color: var(--ink); width: 17%; }
+.map td { color: var(--ink); }
+.map td.mine { background: #f3f6fd; }
+.map td.none { color: #a5afbb; }
+.map tbody tr:first-child th, .map tbody tr:first-child td { padding-top: 10px; }
+.projects { display: grid; grid-template-columns: repeat(auto-fit, minmax(250px, 1fr)); gap: 18px; margin-top: 26px; }
+.project { background: var(--panel); border: 1px solid var(--rule); padding: 18px 20px; border-radius: 6px; }
+.project.mine { border-left: 4px solid var(--trace); }
+.project p { margin: 6px 0 0; font-size: 15px; }
+.project .by { color: var(--muted); font-size: 14px; }
+.project ul { margin: 8px 0 0; padding-left: 18px; font-size: 15px; }
+.bridges { margin: 18px 0 0; padding-left: 20px; max-width: 78ch; }
+.bridges li { margin-bottom: 10px; }
 footer { padding-top: 56px; padding-bottom: 64px; font-size: 14px; color: var(--muted); }
 footer p { margin: 0 0 6px; max-width: 90ch; }
 
@@ -207,6 +227,113 @@ footer p { margin: 0 0 6px; max-width: 90ch; }
   <h2>Compared with simpler setups</h2>
   <p class="prose" id="compare-note"></p>
   <div class="tablewrap"><table class="compare" id="cmp"></table></div>
+</section>
+
+<section class="wrap" id="map">
+  <h2>Where this sits among this semester's RISC-V tools</h2>
+  <p class="prose">Two open-source projects by 陳鍾誠 (<a href="https://github.com/ccckmit">ccckmit</a>, National Quemoy University)
+    were also built with AI this semester, as their author describes them, and also end in RISC-V CPUs. They cover the layers below and above the work on this
+    page: logic gates and teaching tools at one end, FPGA bitstreams, Sky130 layouts and Linux at the other. The table
+    shows who covers which layer, as found in each project's public repository.</p>
+  <div class="map">
+    <table>
+      <thead><tr>
+        <th scope="col"><span class="sr-only">Layer</span></th>
+        <th scope="col">nand2tetris web environment<small>ccc115a/co, course material</small></th>
+        <th scope="col">rueda<small>ccc-eda/rueda, Rust EDA</small></th>
+        <th scope="col" class="mine">riscv-scalar-core<small>this course project</small></th>
+        <th scope="col" class="mine">this platform<small>agents + evidence gates</small></th>
+      </tr></thead>
+      <tbody>
+        <tr><th scope="row">Hardware language</th>
+          <td>nand2tetris HDL, simulated in the browser</td>
+          <td>Veryl, plus Fluxa, a high-level synthesis language designed with AI</td>
+          <td class="mine">SystemVerilog</td>
+          <td class="mine">reads SystemVerilog (pyslang, Verilator, Yosys)</td></tr>
+        <tr><th scope="row">From gates to a CPU</th>
+          <td>Hack computer from NAND upward; Jack compiler with a Hack or RISC-V back end; RV32 emulator</td>
+          <td>gate netlist shared by both languages</td>
+          <td class="mine none">not covered</td>
+          <td class="mine none">not covered</td></tr>
+        <tr><th scope="row">Single-cycle and multi-cycle RISC-V</th>
+          <td>single-cycle RV32I in HDL, run in the web simulator</td>
+          <td>single-cycle RV32I and a multi-cycle SoC in Veryl; a multi-cycle RV64IMAC in Veryl that runs xv6 and Linux</td>
+          <td class="mine none">not covered</td>
+          <td class="mine none">not covered</td></tr>
+        <tr><th scope="row">Pipelined RISC-V</th>
+          <td>a 5-stage RV32S (word-addressed subset) with forwarding, load-use stall and branch flush in <code>Riscv32/Rv32_5.hdl</code>; the web environment's RISC-V path is single-cycle</td>
+          <td>behavioural pipelines in Fluxa: an RV32I as four stage tasks (Fetch, Decode, Execute, Mem) and a pipelined RV64; the Veryl RV64 core is multi-cycle by design</td>
+          <td class="mine">5-stage in-order RV32IMA with forwarding, load-use stall, branch flush and multiply/divide</td>
+          <td class="mine">hierarchy and pipeline-stage scan, also of lowRISC Ibex</td></tr>
+        <tr><th scope="row">Memory system</th>
+          <td class="none">flat RAM</td>
+          <td>block RAM SoC; RV64 board</td>
+          <td class="mine">parameterised data cache with a latency model</td>
+          <td class="mine">cycle breakdown from measured counters</td></tr>
+        <tr><th scope="row">Checking correctness</th>
+          <td>nand2tetris test scripts (<code>.tst</code> / <code>.cmp</code>)</td>
+          <td>testbenches in both languages; gate-level re-simulation; formal equivalence with Yosys in the full test run; the Fluxa Linux board is compared commit by commit with its RV64 emulator</td>
+          <td class="mine">riscv-tests 58/58 on ISA simulator and RTL, instruction-by-instruction lockstep, mutation tests</td>
+          <td class="mine">cocotb with seeded bugs, bounded proofs, riscv-tests; a pass needs an executed tool run</td></tr>
+        <tr><th scope="row">Synthesis and silicon</th>
+          <td class="none">not covered</td>
+          <td>iCE40 / ECP5 bitstreams with its own place and route; Sky130 standard-cell layout to a DRC-clean GDS</td>
+          <td class="mine none">not covered</td>
+          <td class="mine">generic Yosys statistics for some modules; real timing is blocked</td></tr>
+        <tr><th scope="row">Software on top</th>
+          <td>Jack programs and OS, Pong on the emulator</td>
+          <td>C compiler for the SoC; RV64 board that boots OpenSBI and Linux</td>
+          <td class="mine">GEMM and INT8 CNN inference workloads</td>
+          <td class="mine none">not covered</td></tr>
+      </tbody>
+    </table>
+  </div>
+
+  <div class="projects">
+    <div class="project">
+      <h3>nand2tetris web environment</h3>
+      <p class="by">陳鍾誠, Computer Organization course, MIT license</p>
+      <p>Browser-only toolchain for the Nand to Tetris computer, extended with RISC-V: Hack simulator, Jack compiler with two
+        back ends, RV32 emulator and an HDL simulator.</p>
+      <ul>
+        <li><a href="https://ccc115a.github.io/co/nand2tetris/_web_eda/dist/">Open the web environment</a></li>
+        <li><a href="https://github.com/ccc115a/co">Repository ccc115a/co</a></li>
+      </ul>
+    </div>
+    <div class="project">
+      <h3>rueda</h3>
+      <p class="by">ccc-eda (陳鍾誠), MIT license</p>
+      <p>One Rust command, <code>reda</code>, takes Veryl or Fluxa through simulation and synthesis to an FPGA bitstream or a
+        Sky130 layout, with a web IDE that runs the same flow in the browser.</p>
+      <ul>
+        <li><a href="https://ccc-eda.github.io/rueda/web/dist/index.html">Open the web IDE</a></li>
+        <li><a href="https://github.com/ccc-eda/rueda">Repository ccc-eda/rueda</a></li>
+      </ul>
+    </div>
+    <div class="project mine">
+      <h3>riscv-scalar-core and this platform</h3>
+      <p class="by">this course project, private repository</p>
+      <p>A pipelined RV32IMA core with a data cache, checked against its own ISA simulator and the upstream riscv-tests,
+        and the agent platform whose recorded runs fill this page.</p>
+    </div>
+  </div>
+
+  <h3 style="margin-top:34px">Where the projects could connect</h3>
+  <ul class="bridges">
+    <li><strong>Silicon numbers for the pipeline.</strong> rueda's Sky130 flow (Liberty, timing, layout) is exactly what
+      this platform lacks for real timing and area. Its inputs are Veryl and Fluxa, so the SystemVerilog core would first
+      need a port, or rueda a SystemVerilog front end.</li>
+    <li><strong>One lockstep reference for every core.</strong> rueda already checks its Fluxa Linux board commit by commit
+      against its own emulator, and this core does the same against its ISA simulator. Since the comparison only needs
+      each core to print what it retires, the single-cycle, multi-cycle and pipelined RISC-V cores of all three projects
+      could be run against one shared reference on the same riscv-tests.</li>
+    <li><strong>Evidence gates for AI-written hardware.</strong> All three projects were built with AI. The rule on this
+      page, that nothing passes without an executed tool run and a seeded bug that gets caught, applies just as well to
+      Veryl and Fluxa designs.</li>
+  </ul>
+  <p class="prose" style="font-size:14px;color:var(--muted);margin-top:18px">Descriptions of the two external projects come
+    from their repositories at <code>ccc115a/co@29c3262</code> (2026-11-19) and <code>ccc-eda/rueda@0a353ef</code>
+    (2026-11-21). They are summaries, not endorsements by their author, and none of their code is included here.</p>
 </section>
 </main>
 
