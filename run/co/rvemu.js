@@ -58,6 +58,7 @@
   let steps = 0, maxSteps = Infinity;
   let curIdx = -1;
   let words = [];
+  let extraSegs = []; // [patched] data segments of an ?img= program
   let disLines = [];
   let frames = 0, lastT = performance.now();
 
@@ -83,6 +84,7 @@
 
   function freshEmu() {
     emu = new RV.Emulator();
+    for (const s of extraSegs) emu.loadWords(s.words, s.addr); // [patched]
     curIdx = -1;
     keys.clear();
   }
@@ -150,6 +152,7 @@
     try {
       const r = RV.assemble(String(sText), { origin: 0 });
       words = r.words;
+      extraSegs = []; // [patched]
       disLines = RV.disassemble(words, 0);
       // 全新 Emulator：舊記憶體（STATIC／堆疊／SCREEN 鏡像／KBD／暫存器）不清，
       // 切範例或重載會帶著上一個程式的髒狀態跑；loadWords 只覆寫程式區。
@@ -360,8 +363,29 @@
 
   function applyWant() {
     const q = new URLSearchParams(location.search);
-    // [patched for conradeleo/AIAS_ai, see ../NOTICE.md] ?src=<relative .s url>&run=1 loads an assembly file
-    // from this site through the same path as the "open file" button, then optionally presses Run.
+    // [patched for conradeleo/AIAS_ai, see ../NOTICE.md] (1) ?img=<relative .json>&run=1 loads a compiled program
+    // image (code at 0 plus data segments, e.g. 0x20000) and its C source; (2) ?src=<relative .s>&run=1 loads an
+    // assembly file through the same path as the "open file" button. Either one optionally presses Run.
+    const imgUrl = q.get('img');
+    if (imgUrl && /^[\w./-]+\.json$/.test(imgUrl) && !imgUrl.includes('..')) {
+      fetch(imgUrl).then((r) => { if (!r.ok) throw new Error(r.status); return r.json(); }).then((img) => {
+        words = img.segments[0].words; extraSegs = img.segments.slice(1);
+        disLines = RV.disassemble(words, 0);
+        freshEmu(); emu.loadWords(words, 0);
+        steps = 0; maxSteps = Infinity; running = false; el.run.textContent = '執行 ▶';
+        el.listing.innerHTML = disLines.map((l) => `<div>${l}</div>`).join('');
+        el.src.value = img.source;
+        const opt = document.createElement('option'); opt.textContent = img.title;
+        el.example.prepend(opt); el.example.value = img.title;
+        el.memStart.value = '0x00020000'; el.memLen.value = '32'; readMem();
+        el.speed.value = '100'; el.speed.oninput();
+        repaint(); markPc(); scrollToPc();
+        const nData = extraSegs.reduce((n, s) => n + s.words.length, 0);
+        setStatus(`${img.title}: ${words.length} code words + ${nData} data words loaded`);
+        if (q.get('run') === '1' && !running) el.run.click();
+      }).catch((e) => setStatus(`cannot load ${imgUrl}: ${e.message}`, 'error'));
+      return;
+    }
     const srcUrl = q.get('src');
     if (srcUrl && /^[\w./-]+\.s$/.test(srcUrl) && !srcUrl.includes('..')) {
       fetch(srcUrl).then((r) => { if (!r.ok) throw new Error(r.status); return r.text(); }).then((t) => {

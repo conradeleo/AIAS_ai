@@ -1,0 +1,41 @@
+{
+  "co_programs": [
+    {
+      "name": "m4_gemm",
+      "title": "M4 GEMM 8X8X8 NAIVE",
+      "steps": 419905,
+      "pixels": 17416,
+      "uart_last": "PASS: 64/64 words equal the host golden (gemm_host)"
+    },
+    {
+      "name": "m12_gemm_ikj",
+      "title": "M12 GEMM 8X8X8 IKJ",
+      "steps": 416932,
+      "pixels": 17364,
+      "uart_last": "PASS: 64/64 words equal the host golden (gemm_host)"
+    },
+    {
+      "name": "m16_mobilenet",
+      "title": "M16 MOBILENETV2 INT8",
+      "steps": 6992935,
+      "pixels": 17729,
+      "uart_last": "PASS: 11/11 words equal the host golden (mobilenet_infer_host)"
+    }
+  ],
+  "replays": [
+    {
+      "name": "m8",
+      "title": "M8: 5-stage pipeline, no cache (memory latency 1)",
+      "cycles": 5523,
+      "instret": 4361,
+      "check": "m8.json: 5523 cycles (stats.json cycles 5523), 4361 commits"
+    },
+    {
+      "name": "m12",
+      "title": "M12: the same pipeline with a 1 KiB / 32 B / 2-way data cache (memory latency 10)",
+      "cycles": 5991,
+      "instret": 4361,
+      "check": "m12.json: 5991 cycles (stats.json cycles 5991), 4361 commits"
+    }
+  ]
+}

@@ -1,0 +1,259 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>RTL replay: the pipeline cycle by cycle</title>
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link href="https://fonts.googleapis.com/css2?family=IBM+Plex+Mono:wght@400;500&family=IBM+Plex+Sans+Condensed:wght@500;600;700&family=IBM+Plex+Sans:wght@400;500;600&display=swap" rel="stylesheet">
+<style>
+:root {
+  --paper: #e9edf1; --grid: #d8dee5; --panel: #fff; --ink: #15212e; --muted: #566577; --rule: #c9d1da;
+  --trace: #2350c8; --pass: #0b7a5e; --fail: #b3261e; --block: #9a6a00; --hold: #6b4fbb;
+  --cond: "IBM Plex Sans Condensed", "Arial Narrow", sans-serif; --sans: "IBM Plex Sans", system-ui, sans-serif;
+  --mono: "IBM Plex Mono", ui-monospace, monospace;
+}
+* { box-sizing: border-box; }
+body { margin: 0; color: var(--ink); font: 16px/1.5 var(--sans); background: var(--paper);
+  background-image: linear-gradient(var(--grid) 1px, transparent 1px), linear-gradient(90deg, var(--grid) 1px, transparent 1px);
+  background-size: 24px 24px; }
+a { color: var(--trace); }
+:focus-visible { outline: 3px solid var(--trace); outline-offset: 2px; }
+.wrap { max-width: 1240px; margin: 0 auto; padding: 0 20px; }
+header { padding: 28px 0 8px; }
+h1 { font: 700 clamp(30px, 4.4vw, 48px)/1.02 var(--cond); margin: 6px 0 10px; }
+.lede { max-width: 78ch; color: var(--muted); margin: 0; }
+.tabs { display: flex; gap: 0; margin: 20px 0 0; border-bottom: 2px solid var(--ink); flex-wrap: wrap; }
+.tabs button { font: 600 17px var(--cond); padding: 10px 18px; border: 1px solid var(--rule); border-bottom: 0; background: #f4f6f8;
+  color: var(--muted); cursor: pointer; margin-right: -1px; border-radius: 4px 4px 0 0; }
+.tabs button[aria-selected="true"] { background: var(--ink); color: #fff; border-color: var(--ink); }
+.panel { background: var(--panel); border: 1px solid var(--rule); border-radius: 0 0 6px 6px; border-top: 0; padding: 16px 18px; }
+.what { margin: 0 0 12px; max-width: 95ch; }
+.box { background: var(--panel); border: 1px solid var(--rule); border-radius: 6px; padding: 14px 16px; margin-top: 16px; }
+.box h2 { font: 600 19px/1.2 var(--cond); margin: 0 0 10px; }
+canvas#strip { width: 100%; height: 92px; display: block; cursor: pointer; }
+.legend { display: flex; flex-wrap: wrap; gap: 4px 18px; font-size: 13.5px; color: var(--muted); margin-top: 6px; }
+.legend i { display: inline-block; width: 12px; height: 12px; margin-right: 6px; vertical-align: -1px; border-radius: 2px; }
+.controls { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; margin-top: 12px; }
+.controls button { font: 500 14px var(--sans); padding: 7px 11px; border: 1.5px solid var(--trace); border-radius: 4px; background: #fff;
+  color: var(--trace); cursor: pointer; }
+.controls button.primary { background: var(--trace); color: #fff; min-width: 76px; }
+.controls select, .controls input { font: 14px var(--sans); padding: 6px 8px; border: 1px solid var(--rule); border-radius: 4px; }
+.controls input[type=range] { flex: 1 1 240px; padding: 0; }
+.cyc { font: 600 18px var(--mono); min-width: 170px; }
+.stages { display: grid; grid-template-columns: repeat(5, 1fr); gap: 10px; }
+.st { border: 2px solid var(--rule); border-radius: 6px; padding: 10px 10px 8px; min-height: 108px; position: relative; background: #fafbfc; }
+.st .nm { font: 700 20px var(--cond); }
+.st .pc { font: 13px var(--mono); color: var(--muted); }
+.st .ins { font: 500 13.5px var(--mono); margin-top: 4px; word-break: break-word; }
+.st .fn { font-size: 12.5px; color: var(--muted); }
+.st.bubble { background: repeating-linear-gradient(45deg, #f3f5f8, #f3f5f8 6px, #e9edf2 6px, #e9edf2 12px); }
+.st.bubble .ins { color: var(--muted); font-style: italic; }
+.st .tag { position: absolute; top: 8px; right: 8px; font: 600 11.5px var(--sans); padding: 2px 6px; border-radius: 3px; color: #fff; }
+.tag.stall { background: var(--block); } .tag.flush { background: var(--fail); } .tag.mem { background: var(--hold); } .tag.commit { background: var(--pass); }
+.events { display: flex; flex-wrap: wrap; gap: 8px; margin-top: 12px; min-height: 30px; }
+.ev { font-size: 14px; padding: 4px 10px; border-radius: 14px; border: 1.5px solid; }
+.ev.flush { color: var(--fail); } .ev.ld { color: var(--block); } .ev.mem { color: var(--hold); } .ev.fwd { color: var(--trace); } .ev.commit { color: var(--pass); } .ev.miss { color: var(--ink); }
+.grid2 { display: grid; grid-template-columns: 2fr 1fr; gap: 16px; }
+.kv { display: grid; grid-template-columns: auto auto; gap: 4px 14px; font-size: 14.5px; }
+.kv dt { color: var(--muted); } .kv dd { margin: 0; font: 500 14.5px var(--mono); text-align: right; }
+.diagram { overflow-x: auto; }
+.diagram table { border-collapse: separate; border-spacing: 2px; font: 12px var(--mono); }
+.diagram th { font: 600 12px var(--sans); color: var(--muted); padding: 2px 4px; }
+.diagram td { width: 64px; min-width: 64px; height: 30px; text-align: center; border-radius: 3px; padding: 1px 2px; white-space: nowrap;
+  overflow: hidden; text-overflow: ellipsis; max-width: 64px; }
+.diagram td.cur { outline: 2px solid var(--ink); }
+.diagram th.cur { color: var(--ink); }
+.diagram td.b { background: #eef1f4; color: #a5afbb; }
+.diagram tr.flags td { height: 10px; padding: 0; }
+.foot { font-size: 13.5px; color: var(--muted); margin: 22px 0 40px; max-width: 100ch; }
+@media (max-width: 860px) { .stages { grid-template-columns: repeat(2, 1fr); } .grid2 { grid-template-columns: 1fr; } }
+</style>
+</head>
+<body>
+<div class="wrap">
+<header>
+  <a href="../index.html#semester">Back to the project page</a>
+  <h1>The RTL, cycle by cycle</h1>
+  <p class="lede">A replay of the core's own recorded waveform (Verilator), sampled exactly where the testbench samples
+    its counters. The same naive GEMM (8×8×8) runs on the M8 configuration and on the M12 configuration, so the only
+    difference between the two tabs is what each milestone added in hardware.</p>
+</header>
+
+<div class="tabs" role="tablist" id="tabs"></div>
+<div class="panel" role="tabpanel">
+  <p class="what" id="what"></p>
+  <canvas id="strip" aria-label="Whole run: click to jump to a cycle"></canvas>
+  <div class="legend">
+    <span><i style="background:var(--fail)"></i>branch or jump taken: 2 fetched instructions flushed</span>
+    <span><i style="background:var(--block)"></i>load-use stall</span>
+    <span><i style="background:var(--hold)"></i>memory stall (cache refill, pipeline frozen)</span>
+    <span><i style="background:var(--ink)"></i>cache miss starts</span>
+    <span><i style="background:#b7c0cb"></i>instructions retired per 8 cycles</span>
+  </div>
+  <div class="controls">
+    <button id="bFirst" title="first cycle">|◀</button>
+    <button id="bPrevEv" title="previous event of the chosen kind">◀◀ event</button>
+    <button id="bPrev" title="previous cycle (←)">◀</button>
+    <button id="bPlay" class="primary" title="play / pause (space)">Play</button>
+    <button id="bNext" title="next cycle (→)">▶</button>
+    <button id="bNextEv" title="next event of the chosen kind">event ▶▶</button>
+    <select id="evKind" aria-label="event kind"><option value="any">any event</option><option value="flush">flush</option>
+      <option value="ld">load-use stall</option><option value="mem">memory stall</option><option value="miss">cache miss</option></select>
+    <select id="speed" aria-label="speed"><option value="2">2 cycles/s</option><option value="6" selected>6 cycles/s</option>
+      <option value="20">20 cycles/s</option><option value="120">120 cycles/s</option></select>
+    <span class="cyc" id="cyc"></span>
+    <input type="range" id="slider" min="0" value="0" aria-label="cycle">
+  </div>
+</div>
+
+<div class="box">
+  <h2>Pipeline in this cycle</h2>
+  <div class="stages" id="stages"></div>
+  <div class="events" id="events"></div>
+</div>
+
+<div class="grid2">
+  <div class="box diagram"><h2>Stage × cycle</h2><div id="diag"></div></div>
+  <div class="box"><h2>Counters so far</h2><dl class="kv" id="kv"></dl>
+    <h2 style="margin-top:16px">Data cache</h2><dl class="kv" id="cache"></dl></div>
+</div>
+
+<p class="foot" id="foot"></p>
+</div>
+<script>
+const RUNS = {
+  m8: { label: "M8 · 5-stage pipeline", file: "m8.json",
+    what: "M8 built the 5-stage in-order pipeline: forwarding from EX/MEM and MEM/WB, a load-use interlock, branches resolved in EX (two fetched instructions flushed when taken), and a multi-cycle divider. Memory answers in the same cycle here, so every lost cycle is a flush. Watch the red ticks: the GEMM loops end in taken branches." },
+  m12: { label: "M12 · + data cache", file: "m12.json",
+    what: "M12 put a parameterised write-back data cache between the core and a slower memory (latency 10). The pipeline is unchanged, but a miss now freezes it while a line is refilled (purple). This tab uses a small 1 KiB / 32 B / 2-way cache so the misses are easy to find; the first touches of A, B and C miss, later accesses hit." },
+};
+const STAGES = [["IF", "pc", null], ["ID", "id_pc", "id_v"], ["EX", "ex_pc", "ex_v"], ["MEM", "mem_pc", "mem_v"], ["WB", "wb_pc", "wb_v"]];
+const esc = s => String(s ?? "").replace(/[&<>"]/g, c => ({"&":"&amp;","<":"&lt;",">":"&gt;",'"':"&quot;"}[c]));
+let D = null, C = null, N = 0, t = 0, playing = false, timer = null, cur = "m8", cum = null;
+const $ = id => document.getElementById(id);
+
+function dis(pc) { const s = D.disasm[(pc >>> 0).toString(16)]; if (!s) return ["", "?"]; const i = s.indexOf(": "); return [s.slice(0, i), s.slice(i + 2)]; }
+const mnem = pc => dis(pc)[1].split(" ")[0];
+const hue = pc => (pc * 2654435761 >>> 0) % 360;
+const flushAt = i => C.redirect[i] && !C.mem_stall[i];
+const missAt = i => i > 0 && C.dc_misses[i] > C.dc_misses[i - 1];
+const isEv = (i, k) => ({ any: flushAt(i) || C.ld_use[i] || C.mem_stall[i] || missAt(i), flush: flushAt(i), ld: !!C.ld_use[i],
+  mem: !!C.mem_stall[i] && !(i > 0 && C.mem_stall[i - 1]), miss: missAt(i) })[k];
+
+function prefix() {
+  cum = { commit: [], flush: [], ld: [], mem: [] };
+  let a = 0, b = 0, c = 0, d = 0;
+  for (let i = 0; i < N; i++) { a += C.commit[i]; b += flushAt(i) ? 1 : 0; c += C.ld_use[i]; d += C.mem_stall[i];
+    cum.commit.push(a); cum.flush.push(b); cum.ld.push(c); cum.mem.push(d); }
+}
+
+function drawStrip() {
+  const cv = $("strip"), r = cv.getBoundingClientRect(), dpr = window.devicePixelRatio || 1;
+  cv.width = r.width * dpr; cv.height = r.height * dpr;
+  const g = cv.getContext("2d"); g.scale(dpr, dpr);
+  const W = r.width, x = i => i / N * W;
+  g.clearRect(0, 0, W, 92);
+  const bins = Math.max(1, Math.floor(N / 8));
+  for (let b = 0; b < N; b += 8) { let n = 0; for (let i = b; i < Math.min(N, b + 8); i++) n += C.commit[i]; g.fillStyle = "#b7c0cb"; g.fillRect(x(b), 88 - n * 2.4, Math.max(1, W / bins), n * 2.4); }
+  const lane = (y, col, f) => { g.fillStyle = col; for (let i = 0; i < N; i++) if (f(i)) g.fillRect(x(i), y, Math.max(1, W / N), 12); };
+  lane(4, getComputedStyle(document.body).getPropertyValue("--fail"), flushAt);
+  lane(20, getComputedStyle(document.body).getPropertyValue("--block"), i => C.ld_use[i]);
+  lane(36, getComputedStyle(document.body).getPropertyValue("--hold"), i => C.mem_stall[i]);
+  g.fillStyle = "#15212e"; for (let i = 0; i < N; i++) if (missAt(i)) { g.beginPath(); g.arc(x(i), 58, 3, 0, 7); g.fill(); }
+  g.fillStyle = "#2350c8"; g.fillRect(x(t) - 1, 0, 2, 92);
+}
+
+function render() {
+  $("slider").value = t;
+  const halted = C.halt[t] && C.commit[t];
+  $("cyc").textContent = `cycle ${t + 1} / ${N}${halted ? "  halt" : ""}`;
+  // stages
+  $("stages").innerHTML = STAGES.map(([nm, pcK, vK]) => {
+    const valid = vK ? C[vK][t] : 1, pc = C[pcK][t] >>> 0, [fn, ins] = dis(pc);
+    let tag = "";
+    if (nm === "WB" && C.commit[t]) tag = `<span class="tag commit">commit</span>`;
+    if (C.mem_stall[t] && valid) tag = `<span class="tag mem">frozen</span>`;
+    if (nm === "ID" && C.ld_use[t]) tag = `<span class="tag stall">held</span>`;
+    if ((nm === "IF" || nm === "ID") && flushAt(t)) tag = `<span class="tag flush">flushed next</span>`;
+    return `<div class="st ${valid ? "" : "bubble"}" style="border-color:${valid ? `hsl(${hue(pc)} 55% 55%)` : "var(--rule)"}">
+      <div class="nm">${nm}</div>${tag}
+      ${valid ? `<div class="pc">0x${pc.toString(16).padStart(8, "0")}</div><div class="ins">${esc(ins)}</div><div class="fn">${esc(fn)}</div>`
+              : `<div class="ins">bubble</div>`}</div>`;
+  }).join("");
+  const ev = [];
+  if (flushAt(t)) ev.push(`<span class="ev flush">EX resolved a taken branch/jump to 0x${(C.redirect_pc[t] >>> 0).toString(16)}: IF and ID are flushed</span>`);
+  if (C.ld_use[t]) ev.push(`<span class="ev ld">load-use: ID waits one cycle for the load in EX</span>`);
+  if (C.mem_stall[t]) ev.push(`<span class="ev mem">memory stall: the data cache is refilling a line (${esc(D.dc_states[C.dc_state[t]] || C.dc_state[t])}); the whole pipeline is frozen</span>`);
+  if (missAt(t)) ev.push(`<span class="ev miss">cache miss</span>`);
+  if (C.fwd_a_exmem[t] || C.fwd_b_exmem[t]) ev.push(`<span class="ev fwd">forwarding EX/MEM → EX</span>`);
+  if (C.fwd_a_memwb[t] || C.fwd_b_memwb[t]) ev.push(`<span class="ev fwd">forwarding MEM/WB → EX</span>`);
+  if (C.commit[t]) ev.push(`<span class="ev commit">retired 0x${(C.commit_pc[t] >>> 0).toString(16)} ${esc(dis(C.commit_pc[t])[1])}</span>`);
+  $("events").innerHTML = ev.join("") || `<span class="ev" style="color:var(--muted)">no event</span>`;
+  // diagram
+  const lo = Math.max(0, t - 7), hi = Math.min(N - 1, lo + 14);
+  let h = `<table><thead><tr><th></th>`;
+  for (let i = lo; i <= hi; i++) h += `<th class="${i === t ? "cur" : ""}">${i + 1}</th>`;
+  h += `</tr></thead><tbody><tr class="flags"><th></th>`;
+  for (let i = lo; i <= hi; i++) h += `<td style="background:${flushAt(i) ? "var(--fail)" : C.mem_stall[i] ? "var(--hold)" : C.ld_use[i] ? "var(--block)" : "transparent"}"></td>`;
+  h += `</tr>`;
+  for (const [nm, pcK, vK] of STAGES) {
+    h += `<tr><th>${nm}</th>`;
+    for (let i = lo; i <= hi; i++) {
+      const valid = vK ? C[vK][i] : 1, pc = C[pcK][i] >>> 0;
+      h += valid ? `<td class="${i === t ? "cur" : ""}" style="background:hsl(${hue(pc)} 60% 88%)" title="0x${pc.toString(16)} ${esc(dis(pc)[1])}">${esc(mnem(pc))}</td>`
+                 : `<td class="b ${i === t ? "cur" : ""}">·</td>`;
+    }
+    h += `</tr>`;
+  }
+  $("diag").innerHTML = h + `</tbody></table>`;
+  const k = t, s = D.stats;
+  const row = (a, b, c) => `<dt>${a}</dt><dd>${b}${c !== undefined ? ` <span style="color:var(--muted)">/ ${c}</span>` : ""}</dd>`;
+  $("kv").innerHTML = row("cycles", k + 1, s.cycles) + row("instructions retired", cum.commit[k], s.instret) +
+    row("CPI so far", cum.commit[k] ? ((k + 1) / cum.commit[k]).toFixed(3) : "–", s.cpi) +
+    row("flushes (taken branches/jumps)", cum.flush[k], s.redirects) + row("load-use stall cycles", cum.ld[k], s.load_use_stall_cycles) +
+    row("memory stall cycles", cum.mem[k], s.mem_stall_cycles);
+  const cc = D.cache || {};
+  $("cache").innerHTML = cc.enabled
+    ? row("configuration", `${cc.cache_size_bytes} B / ${cc.line_size_bytes} B / ${cc.associativity}-way`) + row("memory latency", `${cc.mem_latency} cycles`) +
+      row("state", esc(D.dc_states[C.dc_state[k]] || C.dc_state[k])) + row("hits", C.dc_hits[k], s.dcache_hits) + row("misses", C.dc_misses[k], s.dcache_misses)
+    : row("configuration", "no cache (M8)") + row("memory latency", `${cc.mem_latency ?? 1} cycle`);
+  drawStrip();
+  history.replaceState(null, "", `?run=${cur}&t=${t + 1}`);
+}
+
+function go(i) { t = Math.max(0, Math.min(N - 1, i)); render(); }
+function play(on) { playing = on; $("bPlay").textContent = on ? "Pause" : "Play"; clearInterval(timer);
+  if (on) timer = setInterval(() => { if (t >= N - 1) return play(false); go(t + 1); }, 1000 / Number($("speed").value)); }
+function seekEv(dir) { const k = $("evKind").value; for (let i = t + dir; i >= 0 && i < N; i += dir) if (isEv(i, k)) return go(i); }
+
+async function load(run, at) {
+  play(false); cur = run;
+  document.querySelectorAll("#tabs button").forEach(b => b.setAttribute("aria-selected", String(b.dataset.run === run)));
+  $("what").textContent = RUNS[run].what;
+  D = await (await fetch(RUNS[run].file)).json(); C = D.cols; N = D.cycles;
+  $("slider").max = N - 1; prefix();
+  const s = D.stats;
+  $("foot").innerHTML = `Recorded from <code>rtl/run_rtl_sim.sh</code> with the full waveform. The replay holds ${N} cycles and ${cum.commit[N - 1]} retired instructions;
+    the testbench counted ${s.cycles} cycles and ${s.instret} instructions, ${s.redirects} redirects and ${s.mem_stall_cycles} memory stall cycles, and the
+    replay matches all of them (the build fails otherwise). Cycle numbers start at 1 after reset, like the testbench.
+    The cache also writes back dirty lines after the halt (the flush, ${s.flush_cycles} cycles), which is not part of this replay.`;
+  go(at ?? 0);
+}
+
+$("tabs").innerHTML = Object.entries(RUNS).map(([k, r]) => `<button role="tab" data-run="${k}">${esc(r.label)}</button>`).join("");
+document.querySelectorAll("#tabs button").forEach(b => b.onclick = () => load(b.dataset.run));
+$("bFirst").onclick = () => go(0); $("bPrev").onclick = () => go(t - 1); $("bNext").onclick = () => go(t + 1);
+$("bPlay").onclick = () => play(!playing); $("bPrevEv").onclick = () => seekEv(-1); $("bNextEv").onclick = () => seekEv(1);
+$("speed").onchange = () => playing && play(true);
+$("slider").oninput = e => go(Number(e.target.value));
+$("strip").onclick = e => { const r = e.target.getBoundingClientRect(); go(Math.round((e.clientX - r.left) / r.width * (N - 1))); };
+document.addEventListener("keydown", e => { if (e.target.tagName === "SELECT" || e.target.tagName === "INPUT") return;
+  if (e.key === "ArrowRight") go(t + 1); else if (e.key === "ArrowLeft") go(t - 1); else if (e.key === " ") { e.preventDefault(); play(!playing); } });
+window.addEventListener("resize", () => D && drawStrip());
+const q = new URLSearchParams(location.search);
+load(RUNS[q.get("run")] ? q.get("run") : "m8", q.get("t") ? Number(q.get("t")) - 1 : undefined);
+</script>
+</body>
+</html>
