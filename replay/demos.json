@@ -17,9 +17,46 @@
     {
       "name": "m16_mobilenet",
       "title": "M16 MOBILENETV2 INT8",
-      "steps": 6992935,
-      "pixels": 17729,
-      "uart_last": "PASS: 11/11 words equal the host golden (mobilenet_infer_host)"
+      "steps": 20692768,
+      "pixels": 19353,
+      "uart_last": "PASS: 11/11 words equal the host golden (mobilenet_infer_host)",
+      "predicted": 3,
+      "label": 3,
+      "image": 0,
+      "trained": true
+    },
+    {
+      "name": "m16_mobilenet_img1",
+      "title": "M16 MOBILENETV2 INT8",
+      "steps": 20655570,
+      "pixels": 16103,
+      "uart_last": "PASS: 11/11 words equal the host golden (mobilenet_infer_host)",
+      "predicted": 8,
+      "label": 8,
+      "image": 1,
+      "trained": true
+    },
+    {
+      "name": "m16_mobilenet_img3",
+      "title": "M16 MOBILENETV2 INT8",
+      "steps": 20673657,
+      "pixels": 16914,
+      "uart_last": "PASS: 11/11 words equal the host golden (mobilenet_infer_host)",
+      "predicted": 0,
+      "label": 0,
+      "image": 3,
+      "trained": true
+    },
+    {
+      "name": "m16_mobilenet_img4",
+      "title": "M16 MOBILENETV2 INT8",
+      "steps": 20678203,
+      "pixels": 18738,
+      "uart_last": "PASS: 11/11 words equal the host golden (mobilenet_infer_host)",
+      "predicted": 6,
+      "label": 6,
+      "image": 4,
+      "trained": true
     }
   ],
   "replays": [
