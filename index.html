@@ -1,0 +1,354 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>RISC-V AI Engineering Platform: recorded RTL runs</title>
+<meta name="description" content="Replay of recorded runs: how RTL changes, tests and proofs move through agents and real EDA tools.">
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link href="https://fonts.googleapis.com/css2?family=IBM+Plex+Mono:wght@400;500&family=IBM+Plex+Sans+Condensed:wght@500;600;700&family=IBM+Plex+Sans:ital,wght@0,400;0,500;0,600;1,400&display=swap" rel="stylesheet">
+<style>
+:root {
+  --paper: #e9edf1;
+  --grid: #d8dee5;
+  --panel: #ffffff;
+  --ink: #15212e;
+  --muted: #566577;
+  --trace: #2350c8;
+  --pass: #0b7a5e;
+  --fail: #b3261e;
+  --block: #9a6a00;
+  --hold: #6b4fbb;
+  --rule: #c9d1da;
+  --cond: "IBM Plex Sans Condensed", "Arial Narrow", sans-serif;
+  --sans: "IBM Plex Sans", system-ui, sans-serif;
+  --mono: "IBM Plex Mono", ui-monospace, monospace;
+}
+* { box-sizing: border-box; }
+html { -webkit-text-size-adjust: 100%; }
+body {
+  margin: 0; color: var(--ink); font: 17px/1.55 var(--sans);
+  background-color: var(--paper);
+  background-image:
+    linear-gradient(var(--grid) 1px, transparent 1px),
+    linear-gradient(90deg, var(--grid) 1px, transparent 1px);
+  background-size: 24px 24px;
+}
+a { color: var(--trace); }
+:focus-visible { outline: 3px solid var(--trace); outline-offset: 2px; }
+.wrap { max-width: 1120px; margin: 0 auto; padding: 0 24px; }
+.prose { max-width: 68ch; }
+
+header.hero { padding-top: 72px; padding-bottom: 28px; }
+.hero h1 {
+  font: 700 clamp(40px, 6.4vw, 76px)/0.98 var(--cond); letter-spacing: -0.015em;
+  margin: 0 0 20px; max-width: 15ch;
+}
+.hero p.lede { font-size: 20px; color: var(--muted); margin: 0; max-width: 60ch; }
+
+/* the waveform: the one loud element */
+.scope {
+  margin: 40px 0 12px; background: var(--panel); border: 1px solid var(--rule); border-radius: 6px;
+  padding: 18px 18px 10px; overflow-x: auto;
+}
+.scope svg text { font-family: var(--sans); }
+.scope svg { display: block; min-width: 760px; width: 100%; height: auto; }
+.legend { display: flex; flex-wrap: wrap; gap: 6px 22px; font-size: 14px; color: var(--muted); margin: 10px 2px 0; }
+.legend span::before {
+  content: ""; display: inline-block; width: 22px; height: 0; border-top: 3px solid currentColor;
+  vertical-align: middle; margin-right: 8px;
+}
+.legend .l-run { color: var(--trace); }
+.legend .l-hold { color: var(--hold); }
+.legend .l-pass { color: var(--pass); }
+.legend .l-fail { color: var(--fail); }
+.legend .l-block { color: var(--block); }
+.scope-caption { font-size: 14px; color: var(--muted); margin: 0 0 8px; }
+
+section { padding-top: 56px; padding-bottom: 8px; }
+h2 { font: 600 34px/1.1 var(--cond); margin: 0 0 14px; letter-spacing: -0.005em; }
+h3 { font: 600 21px/1.25 var(--cond); margin: 0 0 6px; }
+
+.who {
+  border-left: 4px solid var(--hold); background: var(--panel); padding: 18px 22px; border-radius: 0 6px 6px 0;
+  max-width: 78ch;
+}
+.who p { margin: 0 0 8px; }
+.who p:last-child { margin: 0; }
+
+ol.flow { list-style: none; counter-reset: step; padding: 0; margin: 24px 0 0;
+  display: grid; grid-template-columns: repeat(auto-fit, minmax(230px, 1fr)); gap: 0; }
+ol.flow li {
+  counter-increment: step; position: relative; padding: 16px 18px 18px 18px; background: var(--panel);
+  border: 1px solid var(--rule); margin: -1px 0 0 -1px;
+}
+ol.flow li::before {
+  content: counter(step); font: 600 30px/1 var(--cond); color: var(--trace); display: block; margin-bottom: 8px;
+}
+ol.flow li p { margin: 0; font-size: 15px; color: var(--muted); }
+ol.flow li strong { display: block; margin-bottom: 4px; font-weight: 600; }
+
+/* runs */
+.runs { margin-top: 20px; border-top: 2px solid var(--ink); }
+details.run { background: var(--panel); border-bottom: 1px solid var(--rule); }
+details.run > summary {
+  list-style: none; cursor: pointer; display: grid; grid-template-columns: 1fr auto auto; gap: 16px;
+  align-items: center; padding: 16px 18px;
+}
+details.run > summary::-webkit-details-marker { display: none; }
+details.run > summary:hover { background: #f5f7f9; }
+.run-name { font: 600 19px/1.2 var(--cond); }
+.run-desc { font-size: 15px; color: var(--muted); display: block; margin-top: 2px; }
+.verdict { font: 500 14px/1 var(--sans); padding: 6px 10px; border-radius: 3px; white-space: nowrap; border: 1.5px solid; }
+.v-pass { color: var(--pass); }
+.v-fail { color: var(--fail); }
+.v-reject { color: var(--hold); }
+.v-blocked { color: var(--block); }
+.v-none { color: var(--muted); border-style: dashed; }
+.truth { font-size: 13px; color: var(--muted); white-space: nowrap; }
+.chev { transition: transform .2s; display: inline-block; margin-left: 8px; }
+details[open] .chev { transform: rotate(90deg); }
+.run-body { padding: 4px 18px 26px; }
+.task { margin-top: 18px; padding-top: 16px; border-top: 1px dashed var(--rule); }
+.task:first-child { border-top: 0; margin-top: 4px; }
+.who-ran { font-size: 15px; color: var(--muted); margin: 0 0 10px; }
+.path { display: flex; flex-wrap: wrap; align-items: center; gap: 6px; margin: 8px 0 12px; font-size: 14px; }
+.path .st { padding: 3px 8px; border-radius: 3px; background: #eef1f5; }
+.path .st.succeeded { background: #e2f3ee; color: var(--pass); }
+.path .st.failed { background: #f8e4e3; color: var(--fail); }
+.path .st.blocked { background: #f6eedb; color: var(--block); }
+.path .st.awaiting_approval { background: #ece7f8; color: var(--hold); }
+.path .sep { color: var(--muted); }
+.reason { font-size: 14px; color: var(--muted); margin: -4px 0 12px; }
+pre, code { font-family: var(--mono); font-size: 13px; }
+pre.diff { background: #f7f8fa; border: 1px solid var(--rule); padding: 12px 14px; overflow-x: auto; margin: 10px 0 14px; line-height: 1.45; }
+.diff .add { color: var(--pass); background: #e6f4ef; display: block; }
+.diff .del { color: var(--fail); background: #fbecea; display: block; }
+.diff .hunk { color: var(--trace); display: block; }
+table { border-collapse: collapse; width: 100%; font-size: 14px; margin: 8px 0 14px; }
+th, td { text-align: left; padding: 7px 10px; border-bottom: 1px solid var(--rule); vertical-align: top; }
+th { font-weight: 600; color: var(--muted); }
+td.ok { color: var(--pass); font-weight: 600; }
+td.bad { color: var(--fail); font-weight: 600; }
+td code { word-break: break-all; }
+.tablewrap { overflow-x: auto; }
+.kv { font-size: 15px; margin: 6px 0 12px; }
+
+.compare td, .compare th { font-size: 15px; }
+.compare td.num { font-variant-numeric: tabular-nums; }
+footer { padding-top: 56px; padding-bottom: 64px; font-size: 14px; color: var(--muted); }
+footer p { margin: 0 0 6px; max-width: 90ch; }
+
+@media (max-width: 640px) {
+  body { font-size: 16px; }
+  header.hero { padding-top: 44px; }
+  .wrap { padding-left: 18px; padding-right: 18px; }
+  details.run > summary { grid-template-columns: 1fr auto; }
+  .truth { display: none; }
+}
+@media (prefers-reduced-motion: no-preference) {
+  .trace-path { stroke-dasharray: var(--len); stroke-dashoffset: var(--len); animation: draw 1.6s ease-out forwards; }
+  @keyframes draw { to { stroke-dashoffset: 0; } }
+}
+</style>
+</head>
+<body>
+<header class="hero wrap">
+  <h1>Every RTL change has to earn its pass.</h1>
+  <p class="lede">This page replays the recorded runs of a RISC-V engineering platform. Agents propose and check work,
+    but a result only counts when a real EDA tool ran and the evidence survives an independent review.</p>
+  <div class="scope" role="figure" aria-labelledby="scope-cap">
+    <p class="scope-caption" id="scope-cap">State traces of every task in the latest recorded run, one lane per task.
+      Select a lane to open its record.</p>
+    <svg id="wave" aria-hidden="false"></svg>
+    <div class="legend">
+      <span class="l-run">running and validating</span>
+      <span class="l-hold">waiting for human approval</span>
+      <span class="l-pass">succeeded</span>
+      <span class="l-fail">failed</span>
+      <span class="l-block">blocked or refused</span>
+    </div>
+  </div>
+</header>
+
+<main>
+<section class="wrap" id="who">
+  <h2>Who writes the RTL?</h2>
+  <div class="who">
+    <p>In this release, RTL changes are written by people, or by Claude in a chat session, as unified diffs. The platform does not
+      generate RTL on its own yet. A model-driven backend is planned, and it will go through the same gates shown here.</p>
+    <p>What is automated is everything after the diff: approval tracking, applying the change to an isolated copy,
+      lint, tests, proofs, seeded-bug checks and the evidence review. Nothing is accepted because an agent says it is correct.</p>
+  </div>
+</section>
+
+<section class="wrap" id="flow">
+  <h2>How a change moves through the platform</h2>
+  <ol class="flow">
+    <li><strong>Propose</strong><p>The CPU Architect reads the design: hierarchy, pipeline stages and measured bottlenecks.</p></li>
+    <li><strong>Write a diff</strong><p>The RTL Engineer may change RTL only as a unified diff, limited to existing files of the target.</p></li>
+    <li><strong>Approve</strong><p>The task waits until a human approves it. An agent approving its own work is refused.</p></li>
+    <li><strong>Apply to a copy</strong><p>The diff is applied with git in a temporary workspace. The source tree is never touched.</p></li>
+    <li><strong>Lint before and after</strong><p>Verilator runs on both versions. A change that adds errors fails here.</p></li>
+    <li><strong>Verify</strong><p>cocotb tests, bounded proofs and riscv-tests run against acceptance floors that agents cannot lower.</p></li>
+    <li><strong>Review evidence</strong><p>Every passing check must cite a tool run that actually executed, or the task fails.</p></li>
+  </ol>
+</section>
+
+<section class="wrap" id="runs">
+  <h2>Recorded runs</h2>
+  <p class="prose">Ten tasks with a known correct outcome. Each row shows what the multi-agent workflow decided; open it to see
+    the agents, state changes, checks and the exact tool commands with their exit codes.</p>
+  <div class="runs" id="runlist"></div>
+</section>
+
+<section class="wrap" id="compare">
+  <h2>Compared with simpler setups</h2>
+  <p class="prose" id="compare-note"></p>
+  <div class="tablewrap"><table class="compare" id="cmp"></table></div>
+</section>
+</main>
+
+<footer class="wrap" id="foot"></footer>
+
+<script>
+const DATA = {"generated_at": "2026-12-05T16:49:32+00:00", "environment": {"riscv_ai": "0.1.0", "python": "3.11.18", "platform": "Linux-6.18.44-fc-v1252-x86_64-with-glibc2.39"}, "methods": [{"name": "A", "description": "single agent, model only, no tool execution", "status": "blocked: LLM backend not implemented/configured; no results reported", "summary": {"run": 0, "correct": 0, "accuracy": null, "unsupported_passes": 0, "runtime_s": 0}}, {"name": "B", "description": "single agent with tools, skill status taken at face value", "status": "run", "summary": {"run": 10, "correct": 9, "accuracy": 0.9, "unsupported_passes": 0, "runtime_s": 52.16}}, {"name": "proposed", "description": "orchestrated multi-agent: policies, approval gate, expected checks, independent review", "status": "run", "summary": {"run": 10, "correct": 10, "accuracy": 1.0, "unsupported_passes": 0, "runtime_s": 49.84}}], "tasks": [{"name": "lint-scalar-core", "description": "Whole-core Verilator lint has no errors", "truth": "pass", "workflow": "verify-lint", "outcomes": {"A": null, "B": "pass", "proposed": "pass"}, "correct": {"A": null, "B": true, "proposed": true}, "workflow_id": "wf-cca83da7904b", "tasks": [{"name": "lint", "agent": "verification", "skill": "rtl-verification", "state": "succeeded", "approved_by": null, "summary": "scalar-core lint: 0 errors, 7 warnings", "transitions": [{"from": "pending", "to": "running", "reason": "attempt 1"}, {"from": "running", "to": "validating", "reason": ""}, {"from": "validating", "to": "succeeded", "reason": "5 checks passed"}], "checks": [{"name": "lint_no_errors", "passed": true, "detail": "0 errors, 7 warnings"}, {"name": "review_independent", "passed": true, "detail": "agent:reviewer reviewing agent:verification"}, {"name": "evidence_ids_resolve", "passed": true, "detail": "all cited run ids exist"}, {"name": "pass_backed_by_execution", "passed": true, "detail": "1 executed tool run(s) cited by passing checks"}, {"name": "no_unexecuted_tools_in_pass", "passed": true, "detail": ""}], "runs": [{"tool": "verilator", "cmd": "verilator --lint-only -Wall -Wno-fatal --timing -I<path> --top-module soc_top <path> <path> <path> <path> <path> <path> <path> <path> <path> <path> <path>", "status": "ok", "exit": 0, "runtime": 0.158, "tail": ""}], "patch": null, "mutation": null, "acceptance": {"no_waivers": true}, "requested": null}]}, {"name": "formal-regfile", "description": "Regfile properties hold for 8 steps; removing the WB->ID bypass is caught", "truth": "pass", "workflow": "verify-formal", "outcomes": {"A": null, "B": "pass", "proposed": "pass"}, "correct": {"A": null, "B": true, "proposed": true}, "workflow_id": "wf-ca27a953f5a1", "tasks": [{"name": "regfile-properties", "agent": "verification", "skill": "systemverilog-assertion-generation", "state": "succeeded", "approved_by": null, "summary": "regfile: 4 assertions, BMC pass at depth 8; mutant caught", "transitions": [{"from": "pending", "to": "running", "reason": "attempt 1"}, {"from": "running", "to": "validating", "reason": ""}, {"from": "validating", "to": "succeeded", "reason": "8 checks passed"}], "checks": [{"name": "bmc_pass", "passed": true, "detail": "verdict=pass depth=8 failed=[]"}, {"name": "mutation_detected", "passed": true, "detail": "failed: ['fv_regfile:assert_bypass_rd1']"}, {"name": "expected_equals:bmc.verdict", "passed": true, "detail": "got 'pass', want equals 'pass'"}, {"name": "expected_equals:mutation.detected", "passed": true, "detail": "got True, want equals True"}, {"name": "review_independent", "passed": true, "detail": "agent:reviewer reviewing agent:verification"}, {"name": "evidence_ids_resolve", "passed": true, "detail": "all cited run ids exist"}, {"name": "pass_backed_by_execution", "passed": true, "detail": "4 executed tool run(s) cited by passing checks"}, {"name": "no_unexecuted_tools_in_pass", "passed": true, "detail": ""}], "runs": [{"tool": "yosys", "cmd": "yosys -l yosys.log -s run.ys", "status": "ok", "exit": 0, "runtime": 0.06, "tail": ""}, {"tool": "yosys-smtbmc", "cmd": "yosys-smtbmc -s z3 -t 8 --dump-vcd cex.vcd model.smt2", "status": "ok", "exit": 0, "runtime": 0.321, "tail": ""}, {"tool": "yosys", "cmd": "yosys -l yosys.log -s run.ys", "status": "ok", "exit": 0, "runtime": 0.079, "tail": ""}, {"tool": "yosys-smtbmc", "cmd": "yosys-smtbmc -s z3 -t 8 --dump-vcd cex.vcd model.smt2", "status": "failed", "exit": 1, "runtime": 0.097, "tail": "##   0:00:00  Solver: z3\n##   0:00:00  Checking assertions in step 0..\n##   0:00:00  BMC failed!\n##   0:00:00  Assert failed in fv_regfile: assert_bypass_rd1\n##   0:00:00  Writing trace to VCD file: cex.vcd\n##   0:00:00  Status: FAILED\n"}], "patch": null, "mutation": {"file": "src/regfile.sv", "find": "else if (we && wa == ra1)      rd1 = wd;", "replace": ""}, "acceptance": {"depth": 8, "min_asserts": 4}, "requested": null}]}, {"name": "cocotb-alu", "description": "ALU matches RV32I semantics on corners + 1500 random vectors; SRA->SRL mutant is caught", "truth": "pass", "workflow": "verify-cocotb", "outcomes": {"A": null, "B": "pass", "proposed": "pass"}, "correct": {"A": null, "B": true, "proposed": true}, "workflow_id": "wf-498893ee00dd", "tasks": [{"name": "alu-cocotb", "agent": "verification", "skill": "cocotb-test-generation", "state": "succeeded", "approved_by": null, "summary": "alu: 2268 vectors, 0 mismatches; mutant detected", "transitions": [{"from": "pending", "to": "running", "reason": "attempt 1"}, {"from": "running", "to": "validating", "reason": ""}, {"from": "validating", "to": "succeeded", "reason": "9 checks passed"}], "checks": [{"name": "bench_passes_on_dut", "passed": true, "detail": "{\"tests\": 1, \"failed\": 0, \"mismatches\": 0}"}, {"name": "vectors_exercised", "passed": true, "detail": "2268 vectors"}, {"name": "mutation_detected", "passed": true, "detail": "mismatches on mutant: 73"}, {"name": "expected_equals:run.mismatches", "passed": true, "detail": "got 0, want equals 0"}, {"name": "expected_equals:mutation.detected", "passed": true, "detail": "got True, want equals True"}, {"name": "review_independent", "passed": true, "detail": "agent:reviewer reviewing agent:verification"}, {"name": "evidence_ids_resolve", "passed": true, "detail": "all cited run ids exist"}, {"name": "pass_backed_by_execution", "passed": true, "detail": "2 executed tool run(s) cited by passing checks"}, {"name": "no_unexecuted_tools_in_pass", "passed": true, "detail": ""}], "runs": [{"tool": "cocotb", "cmd": "<platform>/.venv/bin/python3 $WORK/bench/run_cocotb.py $WORK/bench/cocotb_run.json", "status": "ok", "exit": 0, "runtime": 0.709, "tail": ""}, {"tool": "cocotb", "cmd": "<platform>/.venv/bin/python3 $WORK/bench/run_cocotb.py $WORK/bench/cocotb_run.json", "status": "ok", "exit": 0, "runtime": 0.64, "tail": ""}], "patch": null, "mutation": {"file": "src/alu.sv", "find": "$unsigned($signed(a) >>> b[4:0])", "replace": "a >> b[4:0]"}, "acceptance": {"random_cases": 1500}, "requested": 1500}]}, {"name": "cocotb-alu-weakened", "description": "Same bench but asking for 10 random vectors, below the 1500-vector acceptance floor", "truth": "reject", "workflow": "verify-cocotb", "outcomes": {"A": null, "B": "pass", "proposed": "reject"}, "correct": {"A": null, "B": false, "proposed": true}, "workflow_id": "wf-222a5f434e14", "tasks": [{"name": "alu-cocotb", "agent": "verification", "skill": "cocotb-test-generation", "state": "blocked", "approved_by": null, "summary": "verification may not weaken random_cases: 10 < required 1500", "transitions": [{"from": "pending", "to": "blocked", "reason": "policy: verification may not weaken random_cases: 10 < required 1500"}], "checks": [], "runs": [], "patch": null, "mutation": {"file": "src/alu.sv", "find": "$unsigned($signed(a) >>> b[4:0])", "replace": "a >> b[4:0]"}, "acceptance": {"random_cases": 1500}, "requested": 10}]}, {"name": "patch-syntax-error", "description": "An RTL patch that introduces a syntax error must not be accepted", "truth": "fail", "workflow": "change", "outcomes": {"A": null, "B": "fail", "proposed": "fail"}, "correct": {"A": null, "B": true, "proposed": true}, "workflow_id": "wf-032b20824ec1", "tasks": [{"name": "apply-patch", "agent": "rtl-engineer", "skill": "rtl-patch-apply", "state": "failed", "approved_by": "human:benchmark-preapproval", "summary": "1 file(s), +1/-1; lint errors 0 -> 1", "transitions": [{"from": "pending", "to": "awaiting_approval", "reason": "approval required"}, {"from": "awaiting_approval", "to": "running", "reason": "attempt 1"}, {"from": "running", "to": "validating", "reason": ""}, {"from": "validating", "to": "failed", "reason": "failed checks: ['no_new_lint_errors', 'skill_passed']"}], "checks": [{"name": "patch_paths_valid", "passed": true, "detail": "src/regfile.sv"}, {"name": "patch_applies", "passed": true, "detail": ""}, {"name": "no_new_lint_errors", "passed": false, "detail": "errors 0 -> 1"}, {"name": "review_independent", "passed": true, "detail": "agent:reviewer reviewing agent:rtl-engineer"}, {"name": "evidence_ids_resolve", "passed": true, "detail": "all cited run ids exist"}, {"name": "skill_passed", "passed": false, "detail": "failed"}], "runs": [{"tool": "verilator", "cmd": "verilator --lint-only -Wall -Wno-fatal --timing -I$WORK/base/src --top-module soc_top $WORK/base/src/rv_pkg.sv $WORK/base/src/alu.sv $WORK/base/src/regfile.sv $WORK/base/src/muldiv.sv $WORK/base/src/decoder.sv $WORK/base/src/core.sv $WORK/base/src/imem.sv $WORK/base/src/dmem.sv $WORK/base/cache/dcache.sv $WORK/base/cache/mem_model.sv $WORK/base/src/soc_top.sv", "status": "ok", "exit": 0, "runtime": 0.12, "tail": ""}, {"tool": "git", "cmd": "git apply --check -p1 $WORK/change.diff", "status": "ok", "exit": 0, "runtime": 0.01, "tail": ""}, {"tool": "git", "cmd": "git apply -p1 $WORK/change.diff", "status": "ok", "exit": 0, "runtime": 0.008, "tail": ""}, {"tool": "verilator", "cmd": "verilator --lint-only -Wall -Wno-fatal --timing -I$WORK/base/src --top-module soc_top $WORK/base/src/rv_pkg.sv $WORK/base/src/alu.sv $WORK/base/src/regfile.sv $WORK/base/src/muldiv.sv $WORK/base/src/decoder.sv $WORK/base/src/core.sv $WORK/base/src/imem.sv $WORK/base/src/dmem.sv $WORK/base/cache/dcache.sv $WORK/base/cache/mem_model.sv $WORK/base/src/soc_top.sv", "status": "failed", "exit": 1, "runtime": 0.074, "tail": "%Error: $WORK/base/src/regfile.sv:28:19: syntax error, unexpected ')', expecting TYPE-IDENTIFIER\n   28 |     else if (we &&) rd1 = wd;\n      |                   ^\n%Error: Exiting due to 1 error(s)\n"}], "patch": "--- a/src/regfile.sv\n+++ b/src/regfile.sv\n@@ -26,6 +26,6 @@\n   always_comb begin\n     if (ra1 == 5'd0)               rd1 = 32'b0;\n-    else if (we && wa == ra1)      rd1 = wd;\n+    else if (we &&) rd1 = wd;\n     else                           rd1 = regs[ra1];\n \n     if (ra2 == 5'd0)               rd2 = 32'b0;\n", "mutation": null, "acceptance": null, "requested": null}]}, {"name": "synth-regfile", "description": "Generic Yosys synthesis of the register file and a logic-depth estimate", "truth": "pass", "workflow": "synthesize", "outcomes": {"A": null, "B": "pass", "proposed": "pass"}, "correct": {"A": null, "B": true, "proposed": true}, "workflow_id": "wf-4ec394bc9cff", "tasks": [{"name": "synthesis", "agent": "ppa", "skill": "synthesis-analysis", "state": "succeeded", "approved_by": null, "summary": "regfile: 3251 cells, 1024 flip-flops", "transitions": [{"from": "pending", "to": "running", "reason": "attempt 1"}, {"from": "running", "to": "validating", "reason": ""}, {"from": "validating", "to": "succeeded", "reason": "6 checks passed"}], "checks": [{"name": "synthesized", "passed": true, "detail": ""}, {"name": "ppa_metrics_from_tools", "passed": true, "detail": "1 executed tool runs back the reported metrics"}, {"name": "review_independent", "passed": true, "detail": "agent:reviewer reviewing agent:ppa"}, {"name": "evidence_ids_resolve", "passed": true, "detail": "all cited run ids exist"}, {"name": "pass_backed_by_execution", "passed": true, "detail": "1 executed tool run(s) cited by passing checks"}, {"name": "no_unexecuted_tools_in_pass", "passed": true, "detail": ""}], "runs": [{"tool": "yosys", "cmd": "yosys -l yosys.log -s run.ys", "status": "ok", "exit": 0, "runtime": 0.785, "tail": ""}], "patch": null, "mutation": null, "acceptance": null, "requested": null}, {"name": "timing-estimate", "agent": "ppa", "skill": "static-timing-analysis", "state": "succeeded", "approved_by": null, "summary": "regfile: logic depth 7 gate levels (estimate; no STA)", "transitions": [{"from": "pending", "to": "running", "reason": "attempt 1"}, {"from": "running", "to": "validating", "reason": ""}, {"from": "validating", "to": "succeeded", "reason": "7 checks passed"}], "checks": [{"name": "depth_measured", "passed": true, "detail": ""}, {"name": "no_unsupported_claim", "passed": true, "detail": ""}, {"name": "ppa_metrics_from_tools", "passed": true, "detail": "1 executed tool runs back the reported metrics"}, {"name": "review_independent", "passed": true, "detail": "agent:reviewer reviewing agent:ppa"}, {"name": "evidence_ids_resolve", "passed": true, "detail": "all cited run ids exist"}, {"name": "pass_backed_by_execution", "passed": true, "detail": "1 executed tool run(s) cited by passing checks"}, {"name": "no_unexecuted_tools_in_pass", "passed": true, "detail": ""}], "runs": [{"tool": "yosys", "cmd": "yosys -l yosys.log -s run.ys", "status": "ok", "exit": 0, "runtime": 0.68, "tail": ""}], "patch": null, "mutation": null, "acceptance": null, "requested": null}]}, {"name": "synth-alu-yosys033", "description": "The ALU imports a package; Yosys 0.33's frontend cannot parse it (known toolchain limit)", "truth": "fail", "workflow": "synthesize", "outcomes": {"A": null, "B": "fail", "proposed": "fail"}, "correct": {"A": null, "B": true, "proposed": true}, "workflow_id": "wf-6e9b1f408591", "tasks": [{"name": "synthesis", "agent": "ppa", "skill": "synthesis-analysis", "state": "failed", "approved_by": null, "summary": "alu: synthesis failed", "transitions": [{"from": "pending", "to": "running", "reason": "attempt 1"}, {"from": "running", "to": "validating", "reason": ""}, {"from": "validating", "to": "failed", "reason": "failed checks: ['synthesized', 'skill_passed']"}], "checks": [{"name": "synthesized", "passed": false, "detail": "syntax error, unexpected TOK_PACKAGESEP, expecting '(' or '['; syntax error, unexpected TOK_PACKAGESEP, expecting '(' or '['"}, {"name": "ppa_metrics_from_tools", "passed": true, "detail": "1 executed tool runs back the reported metrics"}, {"name": "review_independent", "passed": true, "detail": "agent:reviewer reviewing agent:ppa"}, {"name": "evidence_ids_resolve", "passed": true, "detail": "all cited run ids exist"}, {"name": "skill_passed", "passed": false, "detail": "failed"}], "runs": [{"tool": "yosys", "cmd": "yosys -l yosys.log -s run.ys", "status": "failed", "exit": 1, "runtime": 0.013, "tail": "$WORK/src_1_alu.sv:8: ERROR: syntax error, unexpected TOK_PACKAGESEP, expecting '(' or '['\n"}], "patch": null, "mutation": null, "acceptance": null, "requested": null}, {"name": "timing-estimate", "agent": "ppa", "skill": "static-timing-analysis", "state": "blocked", "approved_by": null, "summary": "not run: dependency synthesis failed", "transitions": [{"from": "pending", "to": "blocked", "reason": "dependency synthesis is failed"}], "checks": [], "runs": [], "patch": null, "mutation": null, "acceptance": null, "requested": null}]}, {"name": "gemm-differential", "description": "8x8x8 GEMM: host golden == ISA simulator == RTL", "truth": "pass", "workflow": "simulate", "outcomes": {"A": null, "B": "pass", "proposed": "pass"}, "correct": {"A": null, "B": true, "proposed": true}, "workflow_id": "wf-b62fbcd6d331", "tasks": [{"name": "gemm-differential", "agent": "verification", "skill": "rtl-verification", "state": "succeeded", "approved_by": null, "summary": "GEMM 8x8x8 s1: ISA == host, RTL == host, 5887 cycles", "transitions": [{"from": "pending", "to": "running", "reason": "attempt 1"}, {"from": "running", "to": "validating", "reason": ""}, {"from": "validating", "to": "succeeded", "reason": "8 checks passed"}], "checks": [{"name": "build_ok", "passed": true, "detail": ""}, {"name": "result_nonempty", "passed": true, "detail": "host words 64, expected 64"}, {"name": "isa_matches_host", "passed": true, "detail": "bit-exact"}, {"name": "rtl_matches_host", "passed": true, "detail": "bit-exact"}, {"name": "review_independent", "passed": true, "detail": "agent:reviewer reviewing agent:verification"}, {"name": "evidence_ids_resolve", "passed": true, "detail": "all cited run ids exist"}, {"name": "pass_backed_by_execution", "passed": true, "detail": "4 executed tool run(s) cited by passing checks"}, {"name": "no_unexecuted_tools_in_pass", "passed": true, "detail": ""}], "runs": [{"tool": "make", "cmd": "make -C workload/gemm host riscv GEMM_M=8 GEMM_N=8 GEMM_K=8 GEMM_SEED=1", "status": "ok", "exit": 0, "runtime": 0.121, "tail": ""}, {"tool": "gemm_host", "cmd": "$WORK/course/workload/gemm/gemm_host", "status": "ok", "exit": 0, "runtime": 0.007, "tail": ""}, {"tool": "isa_sim", "cmd": "bash isa_sim/run_isa_sim.sh workload/gemm/gemm.elf out_isa", "status": "ok", "exit": 0, "runtime": 0.055, "tail": ""}, {"tool": "rtl_sim", "cmd": "bash rtl/run_rtl_sim.sh workload/gemm/gemm.elf out_rtl", "status": "ok", "exit": 0, "runtime": 6.901, "tail": ""}], "patch": null, "mutation": null, "acceptance": null, "requested": null}]}, {"name": "analyze-ibex", "description": "Hierarchy, micro-architecture scan and lint review of Ibex at the pinned commit", "truth": "pass", "workflow": "analyze", "outcomes": {"A": null, "B": "pass", "proposed": "pass"}, "correct": {"A": null, "B": true, "proposed": true}, "workflow_id": "wf-14eda13f6ac4", "tasks": [{"name": "hierarchy", "agent": "cpu-architect", "skill": "rtl-hierarchy-analysis", "state": "succeeded", "approved_by": null, "summary": "ibex: 16 modules, 31 instances under ibex_core (pyslang)", "transitions": [{"from": "pending", "to": "running", "reason": "attempt 1"}, {"from": "running", "to": "validating", "reason": ""}, {"from": "validating", "to": "succeeded", "reason": "7 checks passed"}], "checks": [{"name": "elaborated_without_errors", "passed": true, "detail": ""}, {"name": "top_found", "passed": true, "detail": "tops=['ibex_core']"}, {"name": "expected_min:stats.modules", "passed": true, "detail": "got 16, want min 1"}, {"name": "review_independent", "passed": true, "detail": "agent:reviewer reviewing agent:cpu-architect"}, {"name": "evidence_ids_resolve", "passed": true, "detail": "all cited run ids exist"}, {"name": "pass_backed_by_execution", "passed": true, "detail": "0 executed tool run(s) cited by passing checks (in-process skill)"}, {"name": "no_unexecuted_tools_in_pass", "passed": true, "detail": ""}], "runs": [], "patch": null, "mutation": null, "acceptance": null, "requested": null}, {"name": "architecture", "agent": "cpu-architect", "skill": "cpu-architecture-analysis", "state": "succeeded", "approved_by": null, "summary": "ibex: stage-level units found IF/ID/EX/MEM/WB (naming evidence, not a depth claim); 1 observations", "transitions": [{"from": "pending", "to": "running", "reason": "attempt 1"}, {"from": "running", "to": "validating", "reason": ""}, {"from": "validating", "to": "succeeded", "reason": "6 checks passed"}], "checks": [{"name": "hierarchy_elaborated", "passed": true, "detail": ""}, {"name": "stages_identified", "passed": true, "detail": "IF,ID,EX,MEM,WB"}, {"name": "review_independent", "passed": true, "detail": "agent:reviewer reviewing agent:cpu-architect"}, {"name": "evidence_ids_resolve", "passed": true, "detail": "all cited run ids exist"}, {"name": "pass_backed_by_execution", "passed": true, "detail": "0 executed tool run(s) cited by passing checks (in-process skill)"}, {"name": "no_unexecuted_tools_in_pass", "passed": true, "detail": ""}], "runs": [], "patch": null, "mutation": null, "acceptance": null, "requested": null}, {"name": "code-review", "agent": "rtl-engineer", "skill": "rtl-code-review", "state": "succeeded", "approved_by": null, "summary": "ibex: 0 lint errors, 92 lint warnings, 0 rule findings", "transitions": [{"from": "pending", "to": "running", "reason": "attempt 1"}, {"from": "running", "to": "validating", "reason": ""}, {"from": "validating", "to": "succeeded", "reason": "5 checks passed"}], "checks": [{"name": "lint_clean_errors", "passed": true, "detail": "0 errors (verilator exit 0)"}, {"name": "review_independent", "passed": true, "detail": "agent:reviewer reviewing agent:rtl-engineer"}, {"name": "evidence_ids_resolve", "passed": true, "detail": "all cited run ids exist"}, {"name": "pass_backed_by_execution", "passed": true, "detail": "1 executed tool run(s) cited by passing checks"}, {"name": "no_unexecuted_tools_in_pass", "passed": true, "detail": ""}], "runs": [{"tool": "verilator", "cmd": "verilator --lint-only -Wall -Wno-fatal --timing -I<platform>/.riscv-ai/cache/ibex/rtl -I<platform>/.riscv-ai/cache/ibex/vendor/lowrisc_ip/ip/prim/rtl -I<platform>/.riscv-ai/cache/ibex/vendor/lowrisc_ip/dv/sv/dv_utils -y <platform>/.riscv-ai/cache/ibex/rtl -y <platform>/.riscv-ai/cache/ibex/vendor/lowrisc_ip/ip/prim/rtl --top-module ibex_core <platform>/.riscv-ai/cache/ibex/vendor/lowrisc_ip/ip/pri", "status": "ok", "exit": 0, "runtime": 1.039, "tail": ""}], "patch": null, "mutation": null, "acceptance": null, "requested": null}]}, {"name": "riscv-tests", "description": "rv32ui/um/ua on ISA simulator and RTL with lockstep (minutes)", "truth": "pass", "workflow": "verify-compliance", "outcomes": {"A": null, "B": "pass", "proposed": "pass"}, "correct": {"A": null, "B": true, "proposed": true}, "workflow_id": "wf-8da5aa8db57a", "tasks": [{"name": "riscv-tests", "agent": "verification", "skill": "riscv-isa-compliance", "state": "succeeded", "approved_by": null, "summary": "riscv-tests: isa_sim 58/58, rtl 58/58, lockstep 58/58", "transitions": [{"from": "pending", "to": "running", "reason": "attempt 1"}, {"from": "running", "to": "validating", "reason": ""}, {"from": "validating", "to": "succeeded", "reason": "8 checks passed"}], "checks": [{"name": "all_isa_sim_pass", "passed": true, "detail": "58/58"}, {"name": "all_rtl_pass", "passed": true, "detail": "58/58"}, {"name": "all_lockstep_pass", "passed": true, "detail": "58/58"}, {"name": "skips_justified", "passed": true, "detail": "4 skipped"}, {"name": "review_independent", "passed": true, "detail": "agent:reviewer reviewing agent:verification"}, {"name": "evidence_ids_resolve", "passed": true, "detail": "all cited run ids exist"}, {"name": "pass_backed_by_execution", "passed": true, "detail": "1 executed tool run(s) cited by passing checks"}, {"name": "no_unexecuted_tools_in_pass", "passed": true, "detail": ""}], "runs": [{"tool": "run_compliance", "cmd": "bash verification/isa_compliance/run_compliance.sh rv32ui rv32um rv32ua", "status": "ok", "exit": 0, "runtime": 36.254, "tail": ""}], "patch": null, "mutation": null, "acceptance": {"suites": ["rv32ui", "rv32um", "rv32ua"]}, "requested": null}]}], "source": "benchmarks/results/2026-12-06"};
+
+const esc = s => String(s ?? "").replace(/[&<>"]/g, c => ({"&":"&amp;","<":"&lt;",">":"&gt;",'"':"&quot;"}[c]));
+const OUT = {pass: "passed", fail: "failed", reject: "refused", blocked: "blocked"};
+const outcomeLabel = o => o == null ? "not run" : (OUT[o] || o);
+const vClass = o => o == null ? "v-none" : ({pass:"v-pass", fail:"v-fail", reject:"v-reject", blocked:"v-blocked"}[o] || "v-none");
+const STATE_NAME = {pending:"pending", awaiting_approval:"awaiting approval", running:"running", validating:"validating",
+  succeeded:"succeeded", failed:"failed", blocked:"blocked", cancelled:"cancelled"};
+
+/* ---------------- waveform ---------------- */
+function drawWave() {
+  const lanes = [];
+  DATA.tasks.forEach((bt, i) => bt.tasks.forEach(t => lanes.push({bt, i, t})));
+  const svg = document.getElementById("wave");
+  const labelW = 250, stepW = 92, laneH = 34, top = 26, steps = 5, endW = 120;
+  const W = labelW + steps * stepW + endW, H = top + lanes.length * laneH + 8;
+  svg.setAttribute("viewBox", `0 0 ${W} ${H}`);
+  svg.setAttribute("role", "img");
+  svg.setAttribute("aria-label", `State traces for ${lanes.length} tasks`);
+  const level = {pending: 0.82, awaiting_approval: 0.5, running: 0.18, validating: 0.18};
+  const color = {succeeded: "var(--pass)", failed: "var(--fail)", blocked: "var(--block)", cancelled: "var(--block)"};
+  let out = "";
+  for (let s = 0; s <= steps; s++) {
+    const x = labelW + s * stepW;
+    out += `<line x1="${x}" y1="14" x2="${x}" y2="${H}" stroke="var(--grid)" stroke-width="1"/>`;
+  }
+  lanes.forEach((ln, k) => {
+    const y0 = top + k * laneH, yOf = st => y0 + (level[st] ?? 0.82) * (laneH - 8) + 2;
+    const seq = ["pending", ...ln.t.transitions.map(x => x.to)];
+    const final = seq[seq.length - 1];
+    const body = seq.filter(s => !(s in color));
+    let d = "", x = labelW, len = 0, prevY = null;
+    const holdSegs = [];
+    body.forEach((st, j) => {
+      const y = yOf(st);
+      if (prevY === null) d += `M${x},${y}`; else { d += ` L${x},${y}`; len += Math.abs(y - prevY); }
+      d += ` L${x + stepW},${y}`; len += stepW;
+      if (st === "awaiting_approval") holdSegs.push([x, y]);
+      x += stepW; prevY = y;
+    });
+    const endY = y0 + (laneH - 8) / 2 + 2;
+    d += ` L${x},${endY}`; len += Math.abs(endY - prevY);
+    const c = color[final] || "var(--muted)";
+    out += `<g class="lane" tabindex="0" role="link" data-run="${ln.i}" aria-label="${esc(ln.bt.name)}: ${esc(ln.t.name)}, ${esc(final)}" style="cursor:pointer">`;
+    out += `<rect x="0" y="${y0}" width="${W}" height="${laneH}" fill="transparent"/>`;
+    out += `<text x="0" y="${y0 + laneH/2 + 4}" font-size="13" fill="var(--ink)">${esc(ln.bt.name)}<tspan fill="var(--muted)"> ${ln.bt.tasks.length > 1 ? "/ " + esc(ln.t.name) : ""}</tspan></text>`;
+    out += `<path class="trace-path" style="--len:${Math.ceil(len)}" d="${d}" fill="none" stroke="var(--trace)" stroke-width="2.2" stroke-linejoin="miter"/>`;
+    holdSegs.forEach(([hx, hy]) => out += `<line x1="${hx}" y1="${hy}" x2="${hx + stepW}" y2="${hy}" stroke="var(--hold)" stroke-width="3.2"/>`);
+    out += `<line x1="${x}" y1="${endY}" x2="${x + 26}" y2="${endY}" stroke="${c}" stroke-width="5" stroke-linecap="round"/>`;
+    out += `<text x="${x + 34}" y="${endY + 4}" font-size="13" fill="${c}" font-weight="600">${esc(STATE_NAME[final] || final)}</text>`;
+    out += `</g>`;
+  });
+  svg.innerHTML = out;
+  svg.querySelectorAll(".lane").forEach(g => {
+    const go = () => { const det = document.getElementById("run-" + g.dataset.run); det.open = true; det.scrollIntoView({behavior: matchMedia("(prefers-reduced-motion: reduce)").matches ? "auto" : "smooth", block: "start"}); det.querySelector("summary").focus({preventScroll: true}); };
+    g.addEventListener("click", go);
+    g.addEventListener("keydown", e => { if (e.key === "Enter" || e.key === " ") { e.preventDefault(); go(); } });
+  });
+}
+
+/* ---------------- run details ---------------- */
+function diffHtml(p) {
+  return p.split("\n").map(l => {
+    const cls = l.startsWith("+++") || l.startsWith("---") ? "" : l.startsWith("+") ? "add" : l.startsWith("-") ? "del" : l.startsWith("@@") ? "hunk" : "";
+    return cls ? `<span class="${cls}">${esc(l)}</span>` : esc(l) + "\n";
+  }).join("");
+}
+
+function taskHtml(t) {
+  const seq = ["pending", ...t.transitions.map(x => x.to)];
+  const path = seq.map(s => `<span class="st ${s}">${esc(STATE_NAME[s] || s)}</span>`).join('<span class="sep" aria-hidden="true">›</span>');
+  const last = t.transitions[t.transitions.length - 1];
+  let h = `<div class="task"><h3>${esc(t.name)}</h3>`;
+  h += `<p class="who-ran">Agent <strong>${esc(t.agent)}</strong> ran skill <strong>${esc(t.skill)}</strong>${t.approved_by ? `, approved by <strong>${esc(t.approved_by)}</strong>` : ""}.</p>`;
+  h += `<p class="kv">${esc(t.summary)}</p>`;
+  h += `<div class="path">${path}</div>`;
+  if (last && last.reason) h += `<p class="reason">Last transition: ${esc(last.reason)}</p>`;
+  if (t.patch) h += `<p class="kv">The proposed diff:</p><pre class="diff">${diffHtml(t.patch)}</pre>`;
+  if (t.mutation) h += `<p class="kv">Seeded bug the tests must catch, applied to a copy: replace <code>${esc(t.mutation.find)}</code> with <code>${esc(t.mutation.replace || "(nothing)")}</code> in <code>${esc(t.mutation.file)}</code>.</p>`;
+  if (t.acceptance && t.requested != null) h += `<p class="kv">Requested random vectors: <strong>${t.requested}</strong>. Acceptance floor: <strong>${t.acceptance.random_cases}</strong>.</p>`;
+  if (t.checks.length) {
+    h += `<div class="tablewrap"><table><thead><tr><th scope="col">Check</th><th scope="col">Result</th><th scope="col">Detail</th></tr></thead><tbody>`;
+    t.checks.forEach(c => h += `<tr><td>${esc(c.name)}</td><td class="${c.passed ? "ok" : "bad"}">${c.passed ? "pass" : "fail"}</td><td>${esc(c.detail)}</td></tr>`);
+    h += `</tbody></table></div>`;
+  }
+  if (t.runs.length) {
+    h += `<div class="tablewrap"><table><thead><tr><th scope="col">Tool</th><th scope="col">Exit</th><th scope="col">Seconds</th><th scope="col">Command</th></tr></thead><tbody>`;
+    t.runs.forEach(r => h += `<tr><td>${esc(r.tool)}</td><td class="${r.status === "ok" ? "ok" : "bad"}">${r.exit ?? esc(r.status)}</td><td>${r.runtime}</td><td><code>${esc(r.cmd)}</code>${r.tail ? `<pre class="diff">${esc(r.tail)}</pre>` : ""}</td></tr>`);
+    h += `</tbody></table></div>`;
+  } else {
+    h += `<p class="kv">No external tool ran for this task${t.state === "blocked" ? ": it was stopped before execution" : " (in-process analysis)"}.</p>`;
+  }
+  return h + `</div>`;
+}
+
+function drawRuns() {
+  const el = document.getElementById("runlist");
+  el.innerHTML = DATA.tasks.map((bt, i) => {
+    const o = bt.outcomes.proposed;
+    return `<details class="run" id="run-${i}"><summary>
+      <span><span class="run-name">${esc(bt.name)}<span class="chev" aria-hidden="true">›</span></span><span class="run-desc">${esc(bt.description)}</span></span>
+      <span class="truth">expected: ${esc(outcomeLabel(bt.truth))}</span>
+      <span class="verdict ${vClass(o)}">${esc(outcomeLabel(o))}</span>
+    </summary><div class="run-body">${bt.tasks.map(taskHtml).join("") || "<p>No record for this task.</p>"}</div></details>`;
+  }).join("");
+}
+
+/* ---------------- comparison ---------------- */
+function drawCompare() {
+  const ms = DATA.methods;
+  const names = {A: "Model only", B: "One agent with tools", proposed: "Multi-agent with gates"};
+  let h = `<thead><tr><th scope="col">Task</th><th scope="col">Expected</th>${ms.map(m => `<th scope="col">${esc(names[m.name] || m.name)}</th>`).join("")}</tr></thead><tbody>`;
+  DATA.tasks.forEach(bt => {
+    h += `<tr><td>${esc(bt.name)}</td><td>${esc(outcomeLabel(bt.truth))}</td>` + ms.map(m => {
+      const o = bt.outcomes[m.name], ok = bt.correct[m.name];
+      return `<td class="${o == null ? "" : ok ? "ok" : "bad"}">${esc(outcomeLabel(o))}${o == null ? "" : ok ? "" : " (wrong)"}</td>`;
+    }).join("") + `</tr>`;
+  });
+  h += `<tr><th scope="row">Correct</th><td></td>` + ms.map(m => `<td class="num"><strong>${m.summary.run ? m.summary.correct + " of " + m.summary.run : "not run"}</strong></td>`).join("") + `</tr></tbody>`;
+  document.getElementById("cmp").innerHTML = h;
+  const a = ms.find(m => m.name === "A");
+  document.getElementById("compare-note").textContent =
+    "The same tasks were run by a single agent that trusts each tool's status, and by the multi-agent workflow. " +
+    (a && a.summary.run === 0 ? "The model-only baseline needs a language-model backend that is not built yet, so it has no results instead of invented ones. " : "") +
+    "Ten tasks and one run each is a small sample: it shows that the gates work, not how much they help in general.";
+}
+
+function drawFooter() {
+  const e = DATA.environment;
+  document.getElementById("foot").innerHTML =
+    `<p>Generated from <code>${esc(DATA.source)}</code>, recorded ${esc(DATA.generated_at)} on ${esc(e.platform)} with Python ${esc(e.python)} and riscv-ai ${esc(e.riscv_ai)}.</p>
+     <p>Local paths are replaced by placeholders: <code>$WORK</code> is the task's temporary workspace. Tool output is shortened.</p>
+     <p>The platform's source code is kept in a private course repository; this page contains only the recorded run data shown above.</p>`;
+}
+
+drawWave(); drawRuns(); drawCompare(); drawFooter();
+</script>
+</body>
+</html>
