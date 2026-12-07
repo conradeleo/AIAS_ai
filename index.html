@@ -240,9 +240,9 @@ footer p { margin: 0 0 6px; max-width: 90ch; }
 <header class="hero wrap">
   <h1>Every RTL change has to earn its pass.</h1>
   <p class="lede">A semester of building a pipelined RISC-V core with AI, and the platform that now re-checks it.
-    Agents propose and check work, but a result only counts when a real EDA tool ran and the evidence survives an
-    independent review. Everything below comes from recorded runs and the course's own reports.</p>
-  <p class="jump"><a href="#semester">Milestones and weekly reports</a><a href="#watch">Watch the programs run in other web GUIs</a><a href="#runs">Recorded platform runs</a></p>
+    People write the changes and agents check them: a result only counts when a real EDA tool ran and the evidence
+    survives an independent review. Everything below comes from recorded runs and the course's own reports.</p>
+  <p class="jump"><a href="#semester">Milestones and weekly reports</a><a href="#watch">Watch the programs run in other web GUIs</a><a href="#runs">Recorded platform runs</a><a href="#gaps">How far this is from an industrial flow</a></p>
   <div class="scope" role="figure" aria-labelledby="scope-cap">
     <p class="scope-caption" id="scope-cap">State traces of every task in the latest recorded run, one lane per task.
       Select a lane to open its record.</p>
@@ -309,6 +309,122 @@ footer p { margin: 0 0 6px; max-width: 90ch; }
   <h2>Compared with simpler setups</h2>
   <p class="prose" id="compare-note"></p>
   <div class="tablewrap"><table class="compare" id="cmp"></table></div>
+</section>
+
+<section class="wrap" id="gaps">
+  <h2>How far this is from an industrial flow</h2>
+  <p class="prose">The platform checks work. It does not yet search for better designs, and the course core is a
+    single-issue teaching pipeline. This section lists both gaps: the platform against an agent-driven optimization
+    loop described by AWS, and the core against current high-end cores. Industry figures are vendors' claims as
+    reported, linked to their sources; figures for this project come from its recorded runs.</p>
+
+  <h3 style="margin-top:26px">The platform against an agent-driven optimization loop</h3>
+  <p class="prose" style="font-size:15px">At re:Invent 2026, Amazon's chief Trainium architect said a swarm of agents
+    ran hundreds of power experiments in parallel, each round building on the last. Formal methods rejected
+    functionally incorrect candidates, EDA tools simulated performance and power to pick the best, and the result was a
+    training circuit reported as 30% more energy efficient, in under a week instead of months
+    (<a href="https://www.datacenterdynamics.com/en/analysis/aws-reinvent-2026-amazon-ai-cloud-data-center/">DCD, 4 Dec 2026</a>). The article gives no further detail on the method.</p>
+  <div class="map">
+    <table>
+      <thead><tr>
+        <th scope="col"><span class="sr-only">Step</span></th>
+        <th scope="col">Loop described by AWS<small>as reported by DCD</small></th>
+        <th scope="col" class="mine">This platform<small>release 0.1.0, 6 Dec 2026</small></th>
+        <th scope="col">Gap</th>
+      </tr></thead>
+      <tbody>
+        <tr><th scope="row">Generate candidates</th>
+          <td>Agents propose the design changes</td>
+          <td class="mine">Diffs are written by people or by Claude in a chat; the decision backend is rule-based and the LLM backend is not implemented</td>
+          <td>Nothing generates designs yet</td></tr>
+        <tr><th scope="row">Scale and iteration</th>
+          <td>Hundreds of experiments in parallel; each round uses the previous results</td>
+          <td class="mine">10 benchmark tasks, one run each; a workflow ends after a single pass</td>
+          <td>No search loop, no parallel candidates, no memory across rounds</td></tr>
+        <tr><th scope="row">Correctness gate</th>
+          <td>Formal methods reject any functionally incorrect candidate</td>
+          <td class="mine">4 register-file properties, bounded to depth 8; an applied patch is not yet re-verified within the same workflow</td>
+          <td>Equivalence checking of the changed design against the original, and unbounded proofs</td></tr>
+        <tr><th scope="row">Performance and power</th>
+          <td>EDA tools simulate performance and power</td>
+          <td class="mine">Generic Yosys cell counts and a logic-depth estimate; no cell library, no static timing, no power; Yosys 0.33 cannot read the ALU's package syntax</td>
+          <td>There is no power or timing number to optimize</td></tr>
+        <tr><th scope="row">Selection</th>
+          <td>The best candidate is kept</td>
+          <td class="mine">A Pareto sweep over Yosys flow options, with area-type metrics only</td>
+          <td>Multi-objective scoring: power, timing, area and cycle count</td></tr>
+        <tr><th scope="row">Design size</th>
+          <td>A key circuit of a production training chip</td>
+          <td class="mine">Register file, ALU and memory model; the cocotb generator covers combinational blocks only</td>
+          <td>Sequential pipeline modules</td></tr>
+        <tr><th scope="row">Where it runs</th>
+          <td class="none">not described</td>
+          <td class="mine">A development container (Verilator 5.020, gcc 13.2), not the course Docker; this page replays recorded runs</td>
+          <td>Continuous integration on a regression farm, with live results</td></tr>
+      </tbody>
+    </table>
+  </div>
+  <p class="prose" style="font-size:15px;margin-top:16px"><strong>Already in place.</strong> Every pass must cite an executed
+    tool run, which is the same rule as rejecting candidates that fail formal checks. A policy refused a request to cut
+    random tests from 1,500 to 10; that refusal is the only difference between the two methods in the benchmark above.
+    The C++ performance model matches the RTL on every counter in 844 of 844 runs and runs about 12 times faster than
+    Verilator, so it could screen hundreds of candidates before the best few go to RTL. It is not wired into the platform yet.</p>
+
+  <h3 style="margin-top:30px">The course core against current high-end cores</h3>
+  <div class="map">
+    <table>
+      <thead><tr>
+        <th scope="col"><span class="sr-only">Aspect</span></th>
+        <th scope="col" class="mine">riscv-scalar-core<small>this course project</small></th>
+        <th scope="col">Current high-end cores<small>examples with sources</small></th>
+        <th scope="col">What the gap costs here</th>
+      </tr></thead>
+      <tbody>
+        <tr><th scope="row">Instructions per cycle</th>
+          <td class="mine">Single issue; measured CPI 1.27 to 1.32 on the CNN workloads</td>
+          <td>Arm Cortex-X925: 10-wide decode and dispatch (<a href="https://en.wikipedia.org/wiki/ARM_Cortex-X925">source</a>); StarFive Dubhe-100: 6-issue, 15-stage (<a href="https://www.cnx-software.com/2026/08/20/starfive-dubhe-100-a-64-bit-rva23-compliant-risc-v-core-for-high-performance-applications/">source</a>)</td>
+          <td>IPC can never exceed 1</td></tr>
+        <tr><th scope="row">Execution order</th>
+          <td class="mine">In order; every stall adds directly to the cycle count</td>
+          <td>Out of order: Dubhe-100 has a 512-entry reorder buffer and 256 integer physical registers</td>
+          <td>The 46,560 load-use stall cycles in depthwise convolution cannot be hidden</td></tr>
+        <tr><th scope="row">Branches</th>
+          <td class="mine">No prediction; every taken branch flushes 2 cycles</td>
+          <td>Large predictors; the X925 doubled its predictor's instruction window</td>
+          <td>17 to 22% of all cycles with a large cache: the largest recoverable loss</td></tr>
+        <tr><th scope="row">Memory hierarchy</th>
+          <td class="mine">L1 data cache only, hit answered in the same cycle; instructions from a 1-cycle scratchpad; one memory level with a fixed latency</td>
+          <td>X925: 64 KiB instruction + 64 KiB data L1, 2 to 3 MiB L2 and an optional L3 per core</td>
+          <td>The same-cycle hit is optimistic; no instruction cache, L2, prefetcher, TLB or non-blocking misses</td></tr>
+        <tr><th scope="row">Data parallelism</th>
+          <td class="mine">Scalar INT8 multiply-accumulate: 3.4 to 6.5 instructions per MAC after optimization</td>
+          <td>Vector units: Dubhe-100 supports the RISC-V Vector and Vector Crypto extensions</td>
+          <td>The CNN workloads run one MAC at a time</td></tr>
+        <tr><th scope="row">ISA and system</th>
+          <td class="mine">RV32IMA, bare metal, one program</td>
+          <td>Dubhe-100: RV64GCBVH, multi-core cache coherence, PMP, core and cluster power management</td>
+          <td>No MMU, interrupts or privilege modes, so no operating system</td></tr>
+        <tr><th scope="row">Clock and silicon</th>
+          <td class="mine">Not synthesized; a 33-cycle iterative divider</td>
+          <td>Deep pipelines that are timed and signed off at GHz clocks</td>
+          <td>Cycle counts cannot be turned into time, area or power</td></tr>
+      </tbody>
+    </table>
+  </div>
+
+  <h3 style="margin-top:30px">Next steps, in order</h3>
+  <ol class="prose">
+    <li>Close one loop on a small block: model-proposed changes, an equivalence check, synthesis, keep the best, next round.
+      The claim to show is that round 2 beats round 1.</li>
+    <li>Real power, performance and area: an open cell library (sky130 or asap7), OpenSTA for timing, and power from the
+      switching activity of a Verilator GEMM run.</li>
+    <li>The LLM backend, with Baseline A run and several seeds per task, to measure whether model reasoning helps.</li>
+    <li>The performance model as an architecture-level evaluator (cache geometry, branch predictor), with the top
+      candidates confirmed on RTL.</li>
+    <li>For the core: branch prediction, then a non-blocking cache with prefetching, then out-of-order execution.</li>
+  </ol>
+  <p class="prose" style="font-size:15px;color:var(--muted)">Until step 1 runs, this platform is a verification and
+    governance layer for agents that use EDA tools, not an automatic design optimizer.</p>
 </section>
 
 <section class="wrap" id="xsim">
