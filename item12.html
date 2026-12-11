@@ -1,0 +1,383 @@
+<!DOCTYPE html>
+<html lang="zh-Hant">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Item 12 檢查：Own、Rocket、CVA6 的 cycle count 差在哪</title>
+<meta name="description" content="用 perf model、波形與 Yosys 結果檢查 Item 12 三顆 RISC-V 核心的比較。">
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link href="https://fonts.googleapis.com/css2?family=IBM+Plex+Mono:wght@400;500&family=IBM+Plex+Sans+Condensed:wght@500;600;700&family=IBM+Plex+Sans:wght@400;500;600&display=swap" rel="stylesheet">
+<style>
+:root { --paper:#e9edf1; --grid:#d8dee5; --panel:#fff; --ink:#15212e; --muted:#566577; --trace:#2350c8;
+  --pass:#0b7a5e; --fail:#b3261e; --block:#9a6a00; --hold:#6b4fbb; --rule:#c9d1da;
+  --cond:"IBM Plex Sans Condensed","Arial Narrow",sans-serif; --sans:"IBM Plex Sans","PingFang TC","Noto Sans TC",system-ui,sans-serif;
+  --mono:"IBM Plex Mono",ui-monospace,monospace; }
+* { box-sizing:border-box; }
+body { margin:0; color:var(--ink); font:17px/1.65 var(--sans); background-color:var(--paper);
+  background-image:linear-gradient(var(--grid) 1px,transparent 1px),linear-gradient(90deg,var(--grid) 1px,transparent 1px);
+  background-size:24px 24px; }
+a { color:var(--trace); }
+.wrap { max-width:1120px; margin:0 auto; padding:0 24px; }
+.prose { max-width:70ch; }
+nav.top { padding-top:24px; font-size:15px; }
+header.hero { padding-top:40px; padding-bottom:12px; }
+.hero h1 { font:700 clamp(34px,5.2vw,60px)/1.05 var(--cond); margin:0 0 18px; max-width:20ch; }
+.hero p.lede { font-size:19px; color:var(--muted); margin:0; max-width:62ch; }
+section { padding-top:48px; }
+h2 { font:600 30px/1.15 var(--cond); margin:0 0 12px; }
+h3 { font:600 19px/1.3 var(--sans); margin:0 0 6px; }
+.panel { background:var(--panel); border:1px solid var(--rule); border-radius:6px; padding:18px 20px; margin:16px 0; }
+.qa dt { font-weight:600; margin-top:14px; }
+.qa dd { margin:4px 0 0; }
+.tbl { overflow-x:auto; margin:14px 0; }
+table { border-collapse:collapse; background:var(--panel); border:1px solid var(--rule); min-width:640px; width:100%; font-size:15px; }
+th,td { text-align:left; padding:8px 12px; border-bottom:1px solid var(--rule); vertical-align:top; }
+th { font:600 14px var(--sans); color:var(--muted); background:#f5f7f9; }
+table.num2 td:nth-child(2), table.num3 td:nth-child(3) { font-family:var(--mono); white-space:nowrap; text-align:right; }
+.scope { background:var(--panel); border:1px solid var(--rule); border-radius:6px; padding:14px; overflow-x:auto; margin:14px 0; }
+.scope svg { display:block; min-width:900px; width:100%; height:auto; }
+.caption { font-size:14px; color:var(--muted); }
+ol.errs { list-style:none; padding:0; margin:0; counter-reset:e; }
+ol.errs li { background:var(--panel); border:1px solid var(--rule); border-radius:6px; padding:14px 18px 6px; margin:12px 0; position:relative; }
+ol.errs li h3::before { counter-increment:e; content:counter(e) ". "; color:var(--muted); }
+ol.errs p { margin:4px 0 10px; }
+p.fix { color:#24394f; }
+.sev { float:right; font:600 13px var(--sans); padding:1px 10px; border-radius:10px; }
+.sev-h { background:#f3e3e1; color:var(--fail); } .sev-m { background:#f6ecd6; color:var(--block); } .sev-l { background:#e3f0ea; color:var(--pass); }
+code { font-family:var(--mono); font-size:0.92em; }
+.key { border-left:4px solid var(--trace); }
+footer { padding:48px 0 64px; color:var(--muted); font-size:14px; }
+</style>
+</head>
+<body>
+<nav class="wrap top"><a href="index.html">← 回到 RISC-V AI Engineering Platform</a></nav>
+<header class="wrap hero">
+  <h1>Item 12 檢查：三顆核心的 cycle count 差在哪</h1>
+  <p class="lede">同一份 RV32IM GEMM kernel 跑在 Own（本課 5-stage）、Berkeley Rocket、OpenHW CVA6 上。
+  這頁用自己的 perf model 重建另外兩顆核心的數字，再用波形與合成結果解釋，最後列出 report 可能寫錯或沒寫清楚的地方。只放結果，不放程式碼。</p>
+</header>
+
+<section class="wrap" id="answer">
+  <h2>先回答三個問題</h2>
+  <div class="panel prose key">
+  <dl class="qa">
+    <dt>想比較什麼？</dt>
+    <dd>同一個 <code>kernel.o</code>、同一串指令（GEMM 32³ 都是 236,717 條），只換微架構。指令數相同，cycle 差異就只能來自管線、乘法器、分支預測與記憶體系統。</dd>
+    <dt>這個比較想解釋什麼？</dt>
+    <dd>哪些設計選擇在花 cycle、各花多少。結論：GEMM32 上 Own 輸 CVA6 是因為沒有分支預測（每次 taken 分支沖掉 2 cycles，共 65,534 cycles），Own 贏 Rocket 是因為乘法器只要 1 cycle；資料快取在 16 KiB 時幾乎不是因素（Own 的 mem stall 只有 3,328 cycles）。</dd>
+    <dt>Berkeley 的 5-stage Rocket 為什麼 cycle 比 Own 多很多？</dt>
+    <dd>主因是乘法器：Rocket 每個 MUL 約 6.35 cycles（Own 1 cycle），GEMM32 有 32,768 個 MUL，光這項就約 17.5 萬 cycles。其次是真實的 I$/D$ 與 TileLink 記憶體路徑，以及較大的分支誤判代價（推估約 3 cycles）。這些是為了跑到高時脈、可以真的下線而做的取捨；Own 用理想化的單週期乘法與記憶體換到低 cycle 數，但時脈跑不到同樣高，cycle 少不等於比較快（見 PPA 段）。</dd>
+  </dl>
+  </div>
+</section>
+
+<section class="wrap" id="model">
+  <h2>用自己的 perf model 重建三顆核心</h2>
+  <p class="prose">Own 的 C++ perf model 與 RTL 的 cycle 計數器逐項對得上。這週替它加了一個只影響模型的選項 <code>--mul-cycles</code>（預設 0，不改 RTL），再配合既有的 <code>--bp bht</code>，就能問「如果 Own 有 CVA6 或 Rocket 的分支預測和乘法器延遲，會跑幾 cycles？」額外延遲不是拿來湊答案的，而是從 report 自己的 MUL 微基準斜率（32 與 128 個 MUL 相減）算出來的。</p>
+  <div class="tbl"><table class="num2"><thead><tr><th>核心／模型</th><th>gemm 區段 cycles</th><th>相對實測</th><th>說明</th></tr></thead><tbody><tr><td>Own（實測，report）</td><td>305,579</td><td>—</td><td>—</td></tr><tr><td>Own 模型：不預測分支、MUL 1 cycle</td><td>305,582</td><td>+0.001%</td><td>與 RTL 計數器逐項相同</td></tr><tr><td>CVA6（實測，report）</td><td>277,570</td><td>—</td><td>—</td></tr><tr><td>Own 模型 + BHT + 每個 MUL 多 1 cycle</td><td>274,936</td><td>−0.95%</td><td>1 = Thales 模型的 MUL duration 2 減 1</td></tr><tr><td>Own 模型 + BHT + 每個 MUL 多 1.25 cycle</td><td>283,128</td><td>+2.0%</td><td>1.25 = CVA6 微基準斜率 2.25 減 1</td></tr><tr><td>Rocket（實測，report）</td><td>413,330</td><td>—</td><td>—</td></tr><tr><td>Own 模型 + BHT + 每個 MUL 多 5.35 cycle</td><td>417,476</td><td>+1.0%</td><td>5.35 = Rocket 微基準斜率 6.35 減 1</td></tr></tbody></table></div>
+  <p class="caption">GEMM 32³、seed 2、16 KiB / 64 B / 4-way、L=10，量測區段為 <code>gemm</code> 函式。兩個旋鈕就把誤差壓到 ±2% 以內，表示 GEMM32 的跨核差異大部分可以用「分支預測 + MUL 延遲」解釋。</p>
+  <div class="tbl"><table class="num2"><thead><tr><th>Own 分支預測</th><th>gemm 區段 cycles</th><th>說明</th></tr></thead><tbody><tr><td>不預測（Own 現況）</td><td>305,582</td><td>65,534 = 2 × 32,767 次 taken 分支</td></tr><tr><td>BTFN 靜態</td><td>274,929</td><td>迴圈回跳猜中，出迴圈那次猜錯</td></tr><tr><td>BHT 2-bit</td><td>242,168</td><td>與 CVA6 的預測器同類</td></tr><tr><td>完美預測</td><td>240,046</td><td>下限</td></tr></tbody></table></div>
+  <p class="caption">只換 Own 的分支預測器。BHT 這一列與 CVA6 的 277,570 只差每個 MUL 的那 1 cycle。CVA6 report 裡「BHT 關掉結果不變」也說得通：Thales 的 CVA6 perf model 顯示 BHT 查不到時退回「往回跳就猜 taken」的靜態預測，對迴圈幾乎一樣準。</p>
+</section>
+
+<section class="wrap" id="wave">
+  <h2>波形：Own 內迴圈 9 cycles 做 7 條指令</h2>
+  <p class="prose">把 GEMM32 ELF 丟進 Own 的 RTL（Verilator，16 KiB cache，總共 313,440 cycles，與模型整程式數字完全一樣），從 VCD 取 cycle 19000–19023 的管線暫存器。內迴圈是 <code>lw lw addi addi mul add bne</code> 七條。</p>
+  <div class="scope"><svg viewBox="0 0 1234 260" role="img" aria-label="Own core pipeline, GEMM 32 inner loop, cycles 19000 to 19023">
+<text x="143.0" y="20" font-size="11" text-anchor="middle" fill="#566577">19000</text>
+<text x="281.0" y="20" font-size="11" text-anchor="middle" fill="#566577">19003</text>
+<text x="419.0" y="20" font-size="11" text-anchor="middle" fill="#566577">19006</text>
+<text x="557.0" y="20" font-size="11" text-anchor="middle" fill="#566577">19009</text>
+<text x="695.0" y="20" font-size="11" text-anchor="middle" fill="#566577">19012</text>
+<text x="833.0" y="20" font-size="11" text-anchor="middle" fill="#566577">19015</text>
+<text x="971.0" y="20" font-size="11" text-anchor="middle" fill="#566577">19018</text>
+<text x="1109.0" y="20" font-size="11" text-anchor="middle" fill="#566577">19021</text>
+<text x="110" y="54" font-size="13" text-anchor="end" font-weight="600" fill="#15212e">IF</text>
+<rect x="121" y="36" width="44" height="26" rx="3" fill="#ffffff" stroke="#c9d1da"/>
+<text x="143.0" y="53" font-size="12" text-anchor="middle" fill="#15212e" font-family="IBM Plex Mono, monospace">addi</text>
+<rect x="167" y="36" width="44" height="26" rx="3" fill="#e4ecfb" stroke="#c9d1da"/>
+<text x="189.0" y="53" font-size="12" text-anchor="middle" fill="#2350c8" font-family="IBM Plex Mono, monospace">mul</text>
+<rect x="213" y="36" width="44" height="26" rx="3" fill="#ffffff" stroke="#c9d1da"/>
+<text x="235.0" y="53" font-size="12" text-anchor="middle" fill="#15212e" font-family="IBM Plex Mono, monospace">add</text>
+<rect x="259" y="36" width="44" height="26" rx="3" fill="#efe9fa" stroke="#c9d1da"/>
+<text x="281.0" y="53" font-size="12" text-anchor="middle" fill="#6b4fbb" font-family="IBM Plex Mono, monospace">bne</text>
+<rect x="305" y="36" width="44" height="26" rx="3" fill="#ffffff" stroke="#c9d1da"/>
+<text x="327.0" y="53" font-size="12" text-anchor="middle" fill="#15212e" font-family="IBM Plex Mono, monospace">sw</text>
+<rect x="351" y="36" width="44" height="26" rx="3" fill="#ffffff" stroke="#c9d1da"/>
+<text x="373.0" y="53" font-size="12" text-anchor="middle" fill="#15212e" font-family="IBM Plex Mono, monospace">addi</text>
+<rect x="397" y="36" width="44" height="26" rx="3" fill="#ffffff" stroke="#c9d1da"/>
+<text x="419.0" y="53" font-size="12" text-anchor="middle" fill="#15212e" font-family="IBM Plex Mono, monospace">lw</text>
+<rect x="443" y="36" width="44" height="26" rx="3" fill="#ffffff" stroke="#c9d1da"/>
+<text x="465.0" y="53" font-size="12" text-anchor="middle" fill="#15212e" font-family="IBM Plex Mono, monospace">lw</text>
+<rect x="489" y="36" width="44" height="26" rx="3" fill="#ffffff" stroke="#c9d1da"/>
+<text x="511.0" y="53" font-size="12" text-anchor="middle" fill="#15212e" font-family="IBM Plex Mono, monospace">addi</text>
+<rect x="535" y="36" width="44" height="26" rx="3" fill="#ffffff" stroke="#c9d1da"/>
+<text x="557.0" y="53" font-size="12" text-anchor="middle" fill="#15212e" font-family="IBM Plex Mono, monospace">addi</text>
+<rect x="581" y="36" width="44" height="26" rx="3" fill="#e4ecfb" stroke="#c9d1da"/>
+<text x="603.0" y="53" font-size="12" text-anchor="middle" fill="#2350c8" font-family="IBM Plex Mono, monospace">mul</text>
+<rect x="627" y="36" width="44" height="26" rx="3" fill="#ffffff" stroke="#c9d1da"/>
+<text x="649.0" y="53" font-size="12" text-anchor="middle" fill="#15212e" font-family="IBM Plex Mono, monospace">add</text>
+<rect x="673" y="36" width="44" height="26" rx="3" fill="#efe9fa" stroke="#c9d1da"/>
+<text x="695.0" y="53" font-size="12" text-anchor="middle" fill="#6b4fbb" font-family="IBM Plex Mono, monospace">bne</text>
+<rect x="719" y="36" width="44" height="26" rx="3" fill="#ffffff" stroke="#c9d1da"/>
+<text x="741.0" y="53" font-size="12" text-anchor="middle" fill="#15212e" font-family="IBM Plex Mono, monospace">sw</text>
+<rect x="765" y="36" width="44" height="26" rx="3" fill="#ffffff" stroke="#c9d1da"/>
+<text x="787.0" y="53" font-size="12" text-anchor="middle" fill="#15212e" font-family="IBM Plex Mono, monospace">addi</text>
+<rect x="811" y="36" width="44" height="26" rx="3" fill="#ffffff" stroke="#c9d1da"/>
+<text x="833.0" y="53" font-size="12" text-anchor="middle" fill="#15212e" font-family="IBM Plex Mono, monospace">lw</text>
+<rect x="857" y="36" width="44" height="26" rx="3" fill="#ffffff" stroke="#c9d1da"/>
+<text x="879.0" y="53" font-size="12" text-anchor="middle" fill="#15212e" font-family="IBM Plex Mono, monospace">lw</text>
+<rect x="903" y="36" width="44" height="26" rx="3" fill="#ffffff" stroke="#c9d1da"/>
+<text x="925.0" y="53" font-size="12" text-anchor="middle" fill="#15212e" font-family="IBM Plex Mono, monospace">addi</text>
+<rect x="949" y="36" width="44" height="26" rx="3" fill="#ffffff" stroke="#c9d1da"/>
+<text x="971.0" y="53" font-size="12" text-anchor="middle" fill="#15212e" font-family="IBM Plex Mono, monospace">addi</text>
+<rect x="995" y="36" width="44" height="26" rx="3" fill="#e4ecfb" stroke="#c9d1da"/>
+<text x="1017.0" y="53" font-size="12" text-anchor="middle" fill="#2350c8" font-family="IBM Plex Mono, monospace">mul</text>
+<rect x="1041" y="36" width="44" height="26" rx="3" fill="#ffffff" stroke="#c9d1da"/>
+<text x="1063.0" y="53" font-size="12" text-anchor="middle" fill="#15212e" font-family="IBM Plex Mono, monospace">add</text>
+<rect x="1087" y="36" width="44" height="26" rx="3" fill="#efe9fa" stroke="#c9d1da"/>
+<text x="1109.0" y="53" font-size="12" text-anchor="middle" fill="#6b4fbb" font-family="IBM Plex Mono, monospace">bne</text>
+<rect x="1133" y="36" width="44" height="26" rx="3" fill="#ffffff" stroke="#c9d1da"/>
+<text x="1155.0" y="53" font-size="12" text-anchor="middle" fill="#15212e" font-family="IBM Plex Mono, monospace">sw</text>
+<rect x="1179" y="36" width="44" height="26" rx="3" fill="#ffffff" stroke="#c9d1da"/>
+<text x="1201.0" y="53" font-size="12" text-anchor="middle" fill="#15212e" font-family="IBM Plex Mono, monospace">addi</text>
+<text x="110" y="84" font-size="13" text-anchor="end" font-weight="600" fill="#15212e">ID</text>
+<rect x="121" y="66" width="44" height="26" rx="3" fill="#ffffff" stroke="#c9d1da"/>
+<text x="143.0" y="83" font-size="12" text-anchor="middle" fill="#15212e" font-family="IBM Plex Mono, monospace">addi</text>
+<rect x="167" y="66" width="44" height="26" rx="3" fill="#ffffff" stroke="#c9d1da"/>
+<text x="189.0" y="83" font-size="12" text-anchor="middle" fill="#15212e" font-family="IBM Plex Mono, monospace">addi</text>
+<rect x="213" y="66" width="44" height="26" rx="3" fill="#e4ecfb" stroke="#c9d1da"/>
+<text x="235.0" y="83" font-size="12" text-anchor="middle" fill="#2350c8" font-family="IBM Plex Mono, monospace">mul</text>
+<rect x="259" y="66" width="44" height="26" rx="3" fill="#ffffff" stroke="#c9d1da"/>
+<text x="281.0" y="83" font-size="12" text-anchor="middle" fill="#15212e" font-family="IBM Plex Mono, monospace">add</text>
+<rect x="305" y="66" width="44" height="26" rx="3" fill="#efe9fa" stroke="#c9d1da"/>
+<text x="327.0" y="83" font-size="12" text-anchor="middle" fill="#6b4fbb" font-family="IBM Plex Mono, monospace">bne</text>
+<rect x="351" y="66" width="44" height="26" rx="3" fill="#ffffff" stroke="#c9d1da"/>
+<text x="373.0" y="83" font-size="12" text-anchor="middle" fill="#15212e" font-family="IBM Plex Mono, monospace">sw</text>
+<rect x="397" y="66" width="44" height="26" rx="3" fill="#f3e3e1" stroke="#c9d1da"/>
+<text x="419.0" y="83" font-size="10" text-anchor="middle" fill="#b3261e" font-family="IBM Plex Mono, monospace">bubble</text>
+<rect x="443" y="66" width="44" height="26" rx="3" fill="#ffffff" stroke="#c9d1da"/>
+<text x="465.0" y="83" font-size="12" text-anchor="middle" fill="#15212e" font-family="IBM Plex Mono, monospace">lw</text>
+<rect x="489" y="66" width="44" height="26" rx="3" fill="#ffffff" stroke="#c9d1da"/>
+<text x="511.0" y="83" font-size="12" text-anchor="middle" fill="#15212e" font-family="IBM Plex Mono, monospace">lw</text>
+<rect x="535" y="66" width="44" height="26" rx="3" fill="#ffffff" stroke="#c9d1da"/>
+<text x="557.0" y="83" font-size="12" text-anchor="middle" fill="#15212e" font-family="IBM Plex Mono, monospace">addi</text>
+<rect x="581" y="66" width="44" height="26" rx="3" fill="#ffffff" stroke="#c9d1da"/>
+<text x="603.0" y="83" font-size="12" text-anchor="middle" fill="#15212e" font-family="IBM Plex Mono, monospace">addi</text>
+<rect x="627" y="66" width="44" height="26" rx="3" fill="#e4ecfb" stroke="#c9d1da"/>
+<text x="649.0" y="83" font-size="12" text-anchor="middle" fill="#2350c8" font-family="IBM Plex Mono, monospace">mul</text>
+<rect x="673" y="66" width="44" height="26" rx="3" fill="#ffffff" stroke="#c9d1da"/>
+<text x="695.0" y="83" font-size="12" text-anchor="middle" fill="#15212e" font-family="IBM Plex Mono, monospace">add</text>
+<rect x="719" y="66" width="44" height="26" rx="3" fill="#efe9fa" stroke="#c9d1da"/>
+<text x="741.0" y="83" font-size="12" text-anchor="middle" fill="#6b4fbb" font-family="IBM Plex Mono, monospace">bne</text>
+<rect x="765" y="66" width="44" height="26" rx="3" fill="#ffffff" stroke="#c9d1da"/>
+<text x="787.0" y="83" font-size="12" text-anchor="middle" fill="#15212e" font-family="IBM Plex Mono, monospace">sw</text>
+<rect x="811" y="66" width="44" height="26" rx="3" fill="#f3e3e1" stroke="#c9d1da"/>
+<text x="833.0" y="83" font-size="10" text-anchor="middle" fill="#b3261e" font-family="IBM Plex Mono, monospace">bubble</text>
+<rect x="857" y="66" width="44" height="26" rx="3" fill="#ffffff" stroke="#c9d1da"/>
+<text x="879.0" y="83" font-size="12" text-anchor="middle" fill="#15212e" font-family="IBM Plex Mono, monospace">lw</text>
+<rect x="903" y="66" width="44" height="26" rx="3" fill="#ffffff" stroke="#c9d1da"/>
+<text x="925.0" y="83" font-size="12" text-anchor="middle" fill="#15212e" font-family="IBM Plex Mono, monospace">lw</text>
+<rect x="949" y="66" width="44" height="26" rx="3" fill="#ffffff" stroke="#c9d1da"/>
+<text x="971.0" y="83" font-size="12" text-anchor="middle" fill="#15212e" font-family="IBM Plex Mono, monospace">addi</text>
+<rect x="995" y="66" width="44" height="26" rx="3" fill="#ffffff" stroke="#c9d1da"/>
+<text x="1017.0" y="83" font-size="12" text-anchor="middle" fill="#15212e" font-family="IBM Plex Mono, monospace">addi</text>
+<rect x="1041" y="66" width="44" height="26" rx="3" fill="#e4ecfb" stroke="#c9d1da"/>
+<text x="1063.0" y="83" font-size="12" text-anchor="middle" fill="#2350c8" font-family="IBM Plex Mono, monospace">mul</text>
+<rect x="1087" y="66" width="44" height="26" rx="3" fill="#ffffff" stroke="#c9d1da"/>
+<text x="1109.0" y="83" font-size="12" text-anchor="middle" fill="#15212e" font-family="IBM Plex Mono, monospace">add</text>
+<rect x="1133" y="66" width="44" height="26" rx="3" fill="#efe9fa" stroke="#c9d1da"/>
+<text x="1155.0" y="83" font-size="12" text-anchor="middle" fill="#6b4fbb" font-family="IBM Plex Mono, monospace">bne</text>
+<rect x="1179" y="66" width="44" height="26" rx="3" fill="#ffffff" stroke="#c9d1da"/>
+<text x="1201.0" y="83" font-size="12" text-anchor="middle" fill="#15212e" font-family="IBM Plex Mono, monospace">sw</text>
+<text x="110" y="114" font-size="13" text-anchor="end" font-weight="600" fill="#15212e">EX</text>
+<rect x="121" y="96" width="44" height="26" rx="3" fill="#ffffff" stroke="#c9d1da"/>
+<text x="143.0" y="113" font-size="12" text-anchor="middle" fill="#15212e" font-family="IBM Plex Mono, monospace">lw</text>
+<rect x="167" y="96" width="44" height="26" rx="3" fill="#ffffff" stroke="#c9d1da"/>
+<text x="189.0" y="113" font-size="12" text-anchor="middle" fill="#15212e" font-family="IBM Plex Mono, monospace">addi</text>
+<rect x="213" y="96" width="44" height="26" rx="3" fill="#ffffff" stroke="#c9d1da"/>
+<text x="235.0" y="113" font-size="12" text-anchor="middle" fill="#15212e" font-family="IBM Plex Mono, monospace">addi</text>
+<rect x="259" y="96" width="44" height="26" rx="3" fill="#e4ecfb" stroke="#c9d1da"/>
+<text x="281.0" y="113" font-size="12" text-anchor="middle" fill="#2350c8" font-family="IBM Plex Mono, monospace">mul</text>
+<rect x="305" y="96" width="44" height="26" rx="3" fill="#ffffff" stroke="#c9d1da"/>
+<text x="327.0" y="113" font-size="12" text-anchor="middle" fill="#15212e" font-family="IBM Plex Mono, monospace">add</text>
+<rect x="351" y="96" width="44" height="26" rx="3" fill="#efe9fa" stroke="#c9d1da"/>
+<text x="373.0" y="113" font-size="12" text-anchor="middle" fill="#6b4fbb" font-family="IBM Plex Mono, monospace">bne</text>
+<rect x="397" y="96" width="44" height="26" rx="3" fill="#f3e3e1" stroke="#c9d1da"/>
+<text x="419.0" y="113" font-size="10" text-anchor="middle" fill="#b3261e" font-family="IBM Plex Mono, monospace">bubble</text>
+<rect x="443" y="96" width="44" height="26" rx="3" fill="#f3e3e1" stroke="#c9d1da"/>
+<text x="465.0" y="113" font-size="10" text-anchor="middle" fill="#b3261e" font-family="IBM Plex Mono, monospace">bubble</text>
+<rect x="489" y="96" width="44" height="26" rx="3" fill="#ffffff" stroke="#c9d1da"/>
+<text x="511.0" y="113" font-size="12" text-anchor="middle" fill="#15212e" font-family="IBM Plex Mono, monospace">lw</text>
+<rect x="535" y="96" width="44" height="26" rx="3" fill="#ffffff" stroke="#c9d1da"/>
+<text x="557.0" y="113" font-size="12" text-anchor="middle" fill="#15212e" font-family="IBM Plex Mono, monospace">lw</text>
+<rect x="581" y="96" width="44" height="26" rx="3" fill="#ffffff" stroke="#c9d1da"/>
+<text x="603.0" y="113" font-size="12" text-anchor="middle" fill="#15212e" font-family="IBM Plex Mono, monospace">addi</text>
+<rect x="627" y="96" width="44" height="26" rx="3" fill="#ffffff" stroke="#c9d1da"/>
+<text x="649.0" y="113" font-size="12" text-anchor="middle" fill="#15212e" font-family="IBM Plex Mono, monospace">addi</text>
+<rect x="673" y="96" width="44" height="26" rx="3" fill="#e4ecfb" stroke="#c9d1da"/>
+<text x="695.0" y="113" font-size="12" text-anchor="middle" fill="#2350c8" font-family="IBM Plex Mono, monospace">mul</text>
+<rect x="719" y="96" width="44" height="26" rx="3" fill="#ffffff" stroke="#c9d1da"/>
+<text x="741.0" y="113" font-size="12" text-anchor="middle" fill="#15212e" font-family="IBM Plex Mono, monospace">add</text>
+<rect x="765" y="96" width="44" height="26" rx="3" fill="#efe9fa" stroke="#c9d1da"/>
+<text x="787.0" y="113" font-size="12" text-anchor="middle" fill="#6b4fbb" font-family="IBM Plex Mono, monospace">bne</text>
+<rect x="811" y="96" width="44" height="26" rx="3" fill="#f3e3e1" stroke="#c9d1da"/>
+<text x="833.0" y="113" font-size="10" text-anchor="middle" fill="#b3261e" font-family="IBM Plex Mono, monospace">bubble</text>
+<rect x="857" y="96" width="44" height="26" rx="3" fill="#f3e3e1" stroke="#c9d1da"/>
+<text x="879.0" y="113" font-size="10" text-anchor="middle" fill="#b3261e" font-family="IBM Plex Mono, monospace">bubble</text>
+<rect x="903" y="96" width="44" height="26" rx="3" fill="#ffffff" stroke="#c9d1da"/>
+<text x="925.0" y="113" font-size="12" text-anchor="middle" fill="#15212e" font-family="IBM Plex Mono, monospace">lw</text>
+<rect x="949" y="96" width="44" height="26" rx="3" fill="#ffffff" stroke="#c9d1da"/>
+<text x="971.0" y="113" font-size="12" text-anchor="middle" fill="#15212e" font-family="IBM Plex Mono, monospace">lw</text>
+<rect x="995" y="96" width="44" height="26" rx="3" fill="#ffffff" stroke="#c9d1da"/>
+<text x="1017.0" y="113" font-size="12" text-anchor="middle" fill="#15212e" font-family="IBM Plex Mono, monospace">addi</text>
+<rect x="1041" y="96" width="44" height="26" rx="3" fill="#ffffff" stroke="#c9d1da"/>
+<text x="1063.0" y="113" font-size="12" text-anchor="middle" fill="#15212e" font-family="IBM Plex Mono, monospace">addi</text>
+<rect x="1087" y="96" width="44" height="26" rx="3" fill="#e4ecfb" stroke="#c9d1da"/>
+<text x="1109.0" y="113" font-size="12" text-anchor="middle" fill="#2350c8" font-family="IBM Plex Mono, monospace">mul</text>
+<rect x="1133" y="96" width="44" height="26" rx="3" fill="#ffffff" stroke="#c9d1da"/>
+<text x="1155.0" y="113" font-size="12" text-anchor="middle" fill="#15212e" font-family="IBM Plex Mono, monospace">add</text>
+<rect x="1179" y="96" width="44" height="26" rx="3" fill="#efe9fa" stroke="#c9d1da"/>
+<text x="1201.0" y="113" font-size="12" text-anchor="middle" fill="#6b4fbb" font-family="IBM Plex Mono, monospace">bne</text>
+<text x="110" y="144" font-size="13" text-anchor="end" font-weight="600" fill="#15212e">MEM</text>
+<rect x="121" y="126" width="44" height="26" rx="3" fill="#ffffff" stroke="#c9d1da"/>
+<text x="143.0" y="143" font-size="12" text-anchor="middle" fill="#15212e" font-family="IBM Plex Mono, monospace">lw</text>
+<rect x="167" y="126" width="44" height="26" rx="3" fill="#ffffff" stroke="#c9d1da"/>
+<text x="189.0" y="143" font-size="12" text-anchor="middle" fill="#15212e" font-family="IBM Plex Mono, monospace">lw</text>
+<rect x="213" y="126" width="44" height="26" rx="3" fill="#ffffff" stroke="#c9d1da"/>
+<text x="235.0" y="143" font-size="12" text-anchor="middle" fill="#15212e" font-family="IBM Plex Mono, monospace">addi</text>
+<rect x="259" y="126" width="44" height="26" rx="3" fill="#ffffff" stroke="#c9d1da"/>
+<text x="281.0" y="143" font-size="12" text-anchor="middle" fill="#15212e" font-family="IBM Plex Mono, monospace">addi</text>
+<rect x="305" y="126" width="44" height="26" rx="3" fill="#e4ecfb" stroke="#c9d1da"/>
+<text x="327.0" y="143" font-size="12" text-anchor="middle" fill="#2350c8" font-family="IBM Plex Mono, monospace">mul</text>
+<rect x="351" y="126" width="44" height="26" rx="3" fill="#ffffff" stroke="#c9d1da"/>
+<text x="373.0" y="143" font-size="12" text-anchor="middle" fill="#15212e" font-family="IBM Plex Mono, monospace">add</text>
+<rect x="397" y="126" width="44" height="26" rx="3" fill="#efe9fa" stroke="#c9d1da"/>
+<text x="419.0" y="143" font-size="12" text-anchor="middle" fill="#6b4fbb" font-family="IBM Plex Mono, monospace">bne</text>
+<rect x="443" y="126" width="44" height="26" rx="3" fill="#f3e3e1" stroke="#c9d1da"/>
+<text x="465.0" y="143" font-size="10" text-anchor="middle" fill="#b3261e" font-family="IBM Plex Mono, monospace">bubble</text>
+<rect x="489" y="126" width="44" height="26" rx="3" fill="#f3e3e1" stroke="#c9d1da"/>
+<text x="511.0" y="143" font-size="10" text-anchor="middle" fill="#b3261e" font-family="IBM Plex Mono, monospace">bubble</text>
+<rect x="535" y="126" width="44" height="26" rx="3" fill="#ffffff" stroke="#c9d1da"/>
+<text x="557.0" y="143" font-size="12" text-anchor="middle" fill="#15212e" font-family="IBM Plex Mono, monospace">lw</text>
+<rect x="581" y="126" width="44" height="26" rx="3" fill="#ffffff" stroke="#c9d1da"/>
+<text x="603.0" y="143" font-size="12" text-anchor="middle" fill="#15212e" font-family="IBM Plex Mono, monospace">lw</text>
+<rect x="627" y="126" width="44" height="26" rx="3" fill="#ffffff" stroke="#c9d1da"/>
+<text x="649.0" y="143" font-size="12" text-anchor="middle" fill="#15212e" font-family="IBM Plex Mono, monospace">addi</text>
+<rect x="673" y="126" width="44" height="26" rx="3" fill="#ffffff" stroke="#c9d1da"/>
+<text x="695.0" y="143" font-size="12" text-anchor="middle" fill="#15212e" font-family="IBM Plex Mono, monospace">addi</text>
+<rect x="719" y="126" width="44" height="26" rx="3" fill="#e4ecfb" stroke="#c9d1da"/>
+<text x="741.0" y="143" font-size="12" text-anchor="middle" fill="#2350c8" font-family="IBM Plex Mono, monospace">mul</text>
+<rect x="765" y="126" width="44" height="26" rx="3" fill="#ffffff" stroke="#c9d1da"/>
+<text x="787.0" y="143" font-size="12" text-anchor="middle" fill="#15212e" font-family="IBM Plex Mono, monospace">add</text>
+<rect x="811" y="126" width="44" height="26" rx="3" fill="#efe9fa" stroke="#c9d1da"/>
+<text x="833.0" y="143" font-size="12" text-anchor="middle" fill="#6b4fbb" font-family="IBM Plex Mono, monospace">bne</text>
+<rect x="857" y="126" width="44" height="26" rx="3" fill="#f3e3e1" stroke="#c9d1da"/>
+<text x="879.0" y="143" font-size="10" text-anchor="middle" fill="#b3261e" font-family="IBM Plex Mono, monospace">bubble</text>
+<rect x="903" y="126" width="44" height="26" rx="3" fill="#f3e3e1" stroke="#c9d1da"/>
+<text x="925.0" y="143" font-size="10" text-anchor="middle" fill="#b3261e" font-family="IBM Plex Mono, monospace">bubble</text>
+<rect x="949" y="126" width="44" height="26" rx="3" fill="#ffffff" stroke="#c9d1da"/>
+<text x="971.0" y="143" font-size="12" text-anchor="middle" fill="#15212e" font-family="IBM Plex Mono, monospace">lw</text>
+<rect x="995" y="126" width="44" height="26" rx="3" fill="#ffffff" stroke="#c9d1da"/>
+<text x="1017.0" y="143" font-size="12" text-anchor="middle" fill="#15212e" font-family="IBM Plex Mono, monospace">lw</text>
+<rect x="1041" y="126" width="44" height="26" rx="3" fill="#ffffff" stroke="#c9d1da"/>
+<text x="1063.0" y="143" font-size="12" text-anchor="middle" fill="#15212e" font-family="IBM Plex Mono, monospace">addi</text>
+<rect x="1087" y="126" width="44" height="26" rx="3" fill="#ffffff" stroke="#c9d1da"/>
+<text x="1109.0" y="143" font-size="12" text-anchor="middle" fill="#15212e" font-family="IBM Plex Mono, monospace">addi</text>
+<rect x="1133" y="126" width="44" height="26" rx="3" fill="#e4ecfb" stroke="#c9d1da"/>
+<text x="1155.0" y="143" font-size="12" text-anchor="middle" fill="#2350c8" font-family="IBM Plex Mono, monospace">mul</text>
+<rect x="1179" y="126" width="44" height="26" rx="3" fill="#ffffff" stroke="#c9d1da"/>
+<text x="1201.0" y="143" font-size="12" text-anchor="middle" fill="#15212e" font-family="IBM Plex Mono, monospace">add</text>
+<text x="110" y="174" font-size="13" text-anchor="end" font-weight="600" fill="#15212e">WB</text>
+<rect x="121" y="156" width="44" height="26" rx="3" fill="#f3e3e1" stroke="#c9d1da"/>
+<text x="143.0" y="173" font-size="10" text-anchor="middle" fill="#b3261e" font-family="IBM Plex Mono, monospace">bubble</text>
+<rect x="167" y="156" width="44" height="26" rx="3" fill="#ffffff" stroke="#c9d1da"/>
+<text x="189.0" y="173" font-size="12" text-anchor="middle" fill="#15212e" font-family="IBM Plex Mono, monospace">lw</text>
+<rect x="213" y="156" width="44" height="26" rx="3" fill="#ffffff" stroke="#c9d1da"/>
+<text x="235.0" y="173" font-size="12" text-anchor="middle" fill="#15212e" font-family="IBM Plex Mono, monospace">lw</text>
+<rect x="259" y="156" width="44" height="26" rx="3" fill="#ffffff" stroke="#c9d1da"/>
+<text x="281.0" y="173" font-size="12" text-anchor="middle" fill="#15212e" font-family="IBM Plex Mono, monospace">addi</text>
+<rect x="305" y="156" width="44" height="26" rx="3" fill="#ffffff" stroke="#c9d1da"/>
+<text x="327.0" y="173" font-size="12" text-anchor="middle" fill="#15212e" font-family="IBM Plex Mono, monospace">addi</text>
+<rect x="351" y="156" width="44" height="26" rx="3" fill="#e4ecfb" stroke="#c9d1da"/>
+<text x="373.0" y="173" font-size="12" text-anchor="middle" fill="#2350c8" font-family="IBM Plex Mono, monospace">mul</text>
+<rect x="397" y="156" width="44" height="26" rx="3" fill="#ffffff" stroke="#c9d1da"/>
+<text x="419.0" y="173" font-size="12" text-anchor="middle" fill="#15212e" font-family="IBM Plex Mono, monospace">add</text>
+<rect x="443" y="156" width="44" height="26" rx="3" fill="#efe9fa" stroke="#c9d1da"/>
+<text x="465.0" y="173" font-size="12" text-anchor="middle" fill="#6b4fbb" font-family="IBM Plex Mono, monospace">bne</text>
+<rect x="489" y="156" width="44" height="26" rx="3" fill="#f3e3e1" stroke="#c9d1da"/>
+<text x="511.0" y="173" font-size="10" text-anchor="middle" fill="#b3261e" font-family="IBM Plex Mono, monospace">bubble</text>
+<rect x="535" y="156" width="44" height="26" rx="3" fill="#f3e3e1" stroke="#c9d1da"/>
+<text x="557.0" y="173" font-size="10" text-anchor="middle" fill="#b3261e" font-family="IBM Plex Mono, monospace">bubble</text>
+<rect x="581" y="156" width="44" height="26" rx="3" fill="#ffffff" stroke="#c9d1da"/>
+<text x="603.0" y="173" font-size="12" text-anchor="middle" fill="#15212e" font-family="IBM Plex Mono, monospace">lw</text>
+<rect x="627" y="156" width="44" height="26" rx="3" fill="#ffffff" stroke="#c9d1da"/>
+<text x="649.0" y="173" font-size="12" text-anchor="middle" fill="#15212e" font-family="IBM Plex Mono, monospace">lw</text>
+<rect x="673" y="156" width="44" height="26" rx="3" fill="#ffffff" stroke="#c9d1da"/>
+<text x="695.0" y="173" font-size="12" text-anchor="middle" fill="#15212e" font-family="IBM Plex Mono, monospace">addi</text>
+<rect x="719" y="156" width="44" height="26" rx="3" fill="#ffffff" stroke="#c9d1da"/>
+<text x="741.0" y="173" font-size="12" text-anchor="middle" fill="#15212e" font-family="IBM Plex Mono, monospace">addi</text>
+<rect x="765" y="156" width="44" height="26" rx="3" fill="#e4ecfb" stroke="#c9d1da"/>
+<text x="787.0" y="173" font-size="12" text-anchor="middle" fill="#2350c8" font-family="IBM Plex Mono, monospace">mul</text>
+<rect x="811" y="156" width="44" height="26" rx="3" fill="#ffffff" stroke="#c9d1da"/>
+<text x="833.0" y="173" font-size="12" text-anchor="middle" fill="#15212e" font-family="IBM Plex Mono, monospace">add</text>
+<rect x="857" y="156" width="44" height="26" rx="3" fill="#efe9fa" stroke="#c9d1da"/>
+<text x="879.0" y="173" font-size="12" text-anchor="middle" fill="#6b4fbb" font-family="IBM Plex Mono, monospace">bne</text>
+<rect x="903" y="156" width="44" height="26" rx="3" fill="#f3e3e1" stroke="#c9d1da"/>
+<text x="925.0" y="173" font-size="10" text-anchor="middle" fill="#b3261e" font-family="IBM Plex Mono, monospace">bubble</text>
+<rect x="949" y="156" width="44" height="26" rx="3" fill="#f3e3e1" stroke="#c9d1da"/>
+<text x="971.0" y="173" font-size="10" text-anchor="middle" fill="#b3261e" font-family="IBM Plex Mono, monospace">bubble</text>
+<rect x="995" y="156" width="44" height="26" rx="3" fill="#ffffff" stroke="#c9d1da"/>
+<text x="1017.0" y="173" font-size="12" text-anchor="middle" fill="#15212e" font-family="IBM Plex Mono, monospace">lw</text>
+<rect x="1041" y="156" width="44" height="26" rx="3" fill="#ffffff" stroke="#c9d1da"/>
+<text x="1063.0" y="173" font-size="12" text-anchor="middle" fill="#15212e" font-family="IBM Plex Mono, monospace">lw</text>
+<rect x="1087" y="156" width="44" height="26" rx="3" fill="#ffffff" stroke="#c9d1da"/>
+<text x="1109.0" y="173" font-size="12" text-anchor="middle" fill="#15212e" font-family="IBM Plex Mono, monospace">addi</text>
+<rect x="1133" y="156" width="44" height="26" rx="3" fill="#ffffff" stroke="#c9d1da"/>
+<text x="1155.0" y="173" font-size="12" text-anchor="middle" fill="#15212e" font-family="IBM Plex Mono, monospace">addi</text>
+<rect x="1179" y="156" width="44" height="26" rx="3" fill="#e4ecfb" stroke="#c9d1da"/>
+<text x="1201.0" y="173" font-size="12" text-anchor="middle" fill="#2350c8" font-family="IBM Plex Mono, monospace">mul</text>
+<text x="110" y="204" font-size="13" text-anchor="end" font-weight="600" fill="#6b4fbb">redirect</text>
+<polyline points="120,208 166,208 166,208 212,208 212,208 258,208 258,208 304,208 304,208 350,208 350,190 396,190 396,208 442,208 442,208 488,208 488,208 534,208 534,208 580,208 580,208 626,208 626,208 672,208 672,208 718,208 718,208 764,208 764,190 810,190 810,208 856,208 856,208 902,208 902,208 948,208 948,208 994,208 994,208 1040,208 1040,208 1086,208 1086,208 1132,208 1132,208 1178,208 1178,208 1224,208" fill="none" stroke="#6b4fbb" stroke-width="2"/>
+<text x="110" y="234" font-size="13" text-anchor="end" font-weight="600" fill="#0b7a5e">commit</text>
+<polyline points="120,238 166,238 166,238 212,238 212,220 258,220 258,220 304,220 304,220 350,220 350,220 396,220 396,220 442,220 442,220 488,220 488,220 534,220 534,238 580,238 580,238 626,238 626,220 672,220 672,220 718,220 718,220 764,220 764,220 810,220 810,220 856,220 856,220 902,220 902,220 948,220 948,238 994,238 994,238 1040,238 1040,220 1086,220 1086,220 1132,220 1132,220 1178,220 1178,220 1224,220" fill="none" stroke="#0b7a5e" stroke-width="2"/>
+</svg></div>
+  <p class="caption">藍色 <code>mul</code> 在 EX 只停 1 cycle；紫色 <code>bne</code> 進 EX 時拉起 <code>redirect</code>，已抓進來的兩條（<code>sw</code>、<code>addi</code>）被沖成 bubble（紅）。每 9 cycles commit 7 條：CPI 9/7 ≈ 1.29，多出來的 2 cycles 全是分支 flush。換成 BHT 這 2 cycles 就消失；換成 Rocket 的乘法器，<code>mul</code> 會在 EX 多停約 5 cycles。Rocket 與 CVA6 要看同樣的現象，可以抓下列訊號（本環境沒有它們的模擬器，沒有實際截圖）：Rocket 的 <code>MulDiv</code> req/resp valid、<code>ctrl_stalld</code>、<code>take_pc</code>、I$ <code>resp.valid</code>；CVA6 的 issue／commit valid 與 RVFI trace（Thales 模型就是吃這個）。</p>
+</section>
+
+<section class="wrap" id="ppa">
+  <h2>PPA：Own 的 1-cycle 乘法器是用時脈換來的</h2>
+  <p class="prose">用 Yosys 0.33 把 Own 的 ALU 與 MUL/DIV 單元合成成通用邏輯閘（AND/OR/XOR/MUX，沒有製程庫），比較閘數與最長路徑的閘級數。這只能看相對大小，不是實際面積或 MHz。</p>
+  <div class="tbl"><table class="num2 num3"><thead><tr><th>電路</th><th>cells（Yosys 通用閘）</th><th>最長路徑（閘級數）</th><th>說明</th></tr></thead><tbody><tr><td>ALU（alu.sv）</td><td>1,441</td><td>61</td><td>EX 級原本的關鍵路徑</td></tr><tr><td>MUL/DIV 整個單元（muldiv.sv）</td><td>8,460</td><td>127</td><td>含 1-cycle 組合乘法器與 33-cycle 除法器</td></tr><tr><td>只看 33×33 組合乘法器</td><td>7,246</td><td>90</td><td>Own 的單週期 MUL 資料路徑</td></tr><tr><td>迭代乘法器，8 bit/cycle（4 cycles）</td><td>1,691</td><td>80</td><td>Rocket 類做法的示意</td></tr></tbody></table></div>
+  <p class="prose">讀法：Own 把 33×33 乘法器整個放進 EX 一個 cycle，它的路徑約是 ALU 的 1.5 倍，所以如果真的做時序收斂，EX 級的時脈會被乘法器拖慢。粗估若時脈因此降到約 1/1.5，Own 的 GEMM32 等效時間約等於 ALU 時脈下 45 萬 cycles，已經比 Rocket 的 41 萬還多。迭代乘法器面積只有約四分之一，但要 4 個以上 cycles，這就是 Rocket 選的方向；CVA6 則是把乘法器切成 2 級管線（Thales 模型裡 MUL duration = 2）。Thales 團隊用同樣的流程先在 perf model 試 dual-issue，結果是 CoreMark/MHz 約 +40%，但面積與功耗也跟著上升，這正是「先用模型算 cycle，再用 PPA 決定值不值得」的例子。</p>
+</section>
+
+<section class="wrap" id="g64">
+  <h2>寫入策略與 GEMM 64³：記憶體端的差異</h2>
+  <p class="prose">Own 的 perf model 本來就有 <code>--write wt --alloc nwa --wbuf N</code>。把 Own 換成「寫穿、寫入不配置、4 格 write buffer」之後，CVA6 在 8 KiB 與 16 KiB 完全相同這個現象就在 Own 的模型裡重現了：C 不進 cache，A+B 剛好 8 KiB。</p>
+  <div class="tbl"><table class="num2 num3"><thead><tr><th>GEMM 32³ D$ 容量</th><th>Own 模型 BHT（write-allocate）</th><th>Own 模型 BHT（WT + NWA + wbuf 4）</th><th>CVA6 實測</th></tr></thead><tbody><tr><td>16 KiB</td><td>242,168</td><td>242,171</td><td>277,570</td></tr><tr><td>8 KiB</td><td>245,492</td><td>242,171</td><td>277,570</td></tr><tr><td>4 KiB</td><td>408,273</td><td>355,209</td><td>330,506</td></tr></tbody></table></div>
+  <p class="caption">中間兩欄沒有加 MUL 額外延遲，只比較容量的趨勢：寫入策略版本在 8 KiB 與 16 KiB 一樣（242,171），4 KiB 也比 write-allocate 少 13%。CVA6 欄再扣掉每個 MUL 多出的約 1 cycle（32,768）就與中間欄同一個量級。</p>
+  <div class="tbl"><table class="num2"><thead><tr><th>GEMM 64³</th><th>cycles</th><th>說明</th></tr></thead><tbody><tr><td>Own（實測，write-allocate）</td><td>3,150,892</td><td>mem stall 769,300（24%）、分支 flush ≈ 532k</td></tr><tr><td>Own 模型 + BHT + MUL 多 1，L=10</td><td>2,897,081</td><td>比 CVA6 多 24%</td></tr><tr><td>同上，改成 write-through + no-write-allocate + 4 格 write buffer</td><td>2,606,889</td><td>多 11.8%：寫入策略吃掉約一半差距</td></tr><tr><td>同上，再把記憶體延遲降到 L=1</td><td>2,442,681</td><td>多 4.7%：剩下的要看 CVA6 harness 的延遲與 refill 寬度</td></tr><tr><td>CVA6（實測）</td><td>2,332,127</td><td>—</td></tr><tr><td>Rocket（實測）</td><td>3,488,395</td><td>Own 模型（BHT + MUL 多 5.35）約 4.04M，Rocket 的記憶體端也比 Own 有效率</td></tr></tbody></table></div>
+  <p class="caption">矩陣變大後 A+B+C 遠超過 16 KiB。分支預測與 MUL 之外，寫入策略解釋了大約一半的剩餘差距；記憶體延遲降到 1 之後還差 4.7%，這部分要 report 補上 CVA6 harness 的記憶體延遲、refill 寬度與 miss 數才算解釋完。</p>
+</section>
+
+<section class="wrap" id="errors">
+  <h2>Item 12 可能寫錯或沒寫清楚的地方</h2>
+  <ol class="errs"><li><span class="sev sev-h">高</span><h3>微基準沒有暖機，IPC 被冷 I-cache miss 汙染</h3><p>Own 用 1-cycle 指令 scratchpad，Rocket／CVA6 有真的 I$。幾十到幾百條指令的微基準裡，冷 miss 佔大頭：例如 Rocket load-use gap0→gap1 多 64 條指令卻多 200 cycles。</p><p class="fix"><b>建議：</b>改用斜率法（N 與 2N 次相減）或先跑一遍暖機再量；IPC 欄只放暖機後的數字。</p></li><li><span class="sev sev-h">高</span><h3>三顆核心的記憶體延遲沒有對齊</h3><p>Own 固定 L=10、連續存取 1 cycle；Rocket 與 CVA6 用各自 harness 的預設，report 沒寫數字。GEMM64 與 4 KiB 掃描的跨核比較因此混了兩個變因。</p><p class="fix"><b>建議：</b>在 report 寫明三邊的 miss latency；至少把 Own 掃 L=1/5/10 給一條曲線（下方 GEMM64 表已示範）。</p></li><li><span class="sev sev-h">高</span><h3>只說「原因仍有可能」，沒有做分解</h3><p>Own 的 perf model 只加兩個旋鈕（BHT、MUL 額外延遲）就能把 CVA6 與 Rocket 的 GEMM32 重建到 ±2% 以內，所以原因其實可以量化。</p><p class="fix"><b>建議：</b>放一張分解表：instret + 分支 flush + MUL stall + mem stall，三核各一列。</p></li><li><span class="sev sev-m">中</span><h3>「MUL 不能解釋 CVA6 的優勢」這句的方向錯了</h3><p>CVA6 在 MUL 上其實比 Own 慢（每個多約 1 cycle），它贏是因為 BHT 省掉了 Own 的 65,534 cycles 分支 flush。MUL 是 Rocket 輸的主因。</p><p class="fix"><b>建議：</b>改寫為：Own 輸 CVA6 在分支預測，Own 贏 Rocket 在 MUL 延遲。</p></li><li><span class="sev sev-m">中</span><h3>CVA6 版本沒有釘住（CVA6_REF=main）</h3><p>main 會動，下次重跑的 cycle 數可能不同，結果不可重現。</p><p class="fix"><b>建議：</b>改成 commit hash，並寫進 VERSION.env 與 report。</p></li><li><span class="sev sev-m">中</span><h3>沒有頻率或 PPA 正規化，cycle 少被讀成比較快</h3><p>Own 的 1-cycle 組合乘法器、同週期 cache hit、完美指令記憶體都是用時脈換 cycle。下方 Yosys 結果：乘法器邏輯深度是 ALU 的約 1.5 倍、面積約 5 倍。</p><p class="fix"><b>建議：</b>至少加一欄估計 fmax 或 gate depth，並說明 cycle count 不等於執行時間。</p></li><li><span class="sev sev-m">中</span><h3>三個 runtime 的 linker script 不同，資料位址與 set 對應不同</h3><p>同一個 kernel.o，A/B/C 落在不同位址，衝突 miss 型態就不同，cache 掃描的差異有一部分來自這裡。</p><p class="fix"><b>建議：</b>把 A/B/C 放到三邊相同的位址（或同樣對齊到 set 邊界）再掃。</p></li><li><span class="sev sev-m">中</span><h3>寫入策略差異沒有量化</h3><p>CVA6 在 8 KiB 與 16 KiB 完全相同（277,570）。Own 的模型改成 write-through／no-write-allocate 後也出現同樣的現象：C 不佔 cache，A+B 剛好 8 KiB。Own 是 write-allocate，所以 C 也會擠掉 A/B；GEMM64 上這項約佔 Own 與 CVA6 差距的一半。</p><p class="fix"><b>建議：</b>把 CVA6 profile 的 dcache 參數寫進 report。Own 的 model 用 --write wt --alloc nwa --wbuf 4 已能重現 8 KiB = 16 KiB（見上方表格），可直接引用。</p></li><li><span class="sev sev-l">低</span><h3>工具來源要標清楚</h3><p>PORT_SOURCE.json 寫的是 nwtsao 的 Item 12 實驗工具。</p><p class="fix"><b>建議：</b>若 nwtsao 是隊友，在 report 註明貢獻；若不是，依課程規定處理引用。</p></li><li><span class="sev sev-l">低</span><h3>Own 的 cache 預設值與 report 不一致，要確認</h3><p>run_own_core.sh 的預設是 65,536 bytes，report 寫 16 KiB。</p><p class="fix"><b>建議：</b>確認環境變數覆寫有生效（verify_own_cache），並把實際設定印進結果檔。</p></li></ol>
+</section>
+
+<section class="wrap" id="sources">
+  <h2>方法與來源</h2>
+  <div class="panel prose">
+  <p>Own 的 cycle 來自 RTL（Verilator）與 C++ perf model；Rocket（v1.6 DefaultRV32Config）與 CVA6（profile_perf32_axi）的數字取自 Item 12 的 results.csv，本頁沒有重跑它們。Yosys 結果是通用閘，不代表任何製程。</p>
+  <ul>
+    <li><a href="https://riscv.org/blog/using-a-performance-model-to-implement-a-superscalar-cva6/">RISC-V International：Using a Performance Model to Implement a Superscalar CVA6</a></li>
+    <li><a href="https://arxiv.org/abs/2410.01442">Allart et al., arXiv:2410.01442（CF 2024 Companion）</a></li>
+    <li><a href="https://github.com/ThalesSiliconSecurity/cva6-perf-model">ThalesSiliconSecurity/cva6-perf-model</a></li>
+  </ul>
+  </div>
+</section>
+<footer class="wrap">Generated by <code>scripts/build_item12.py</code> in the course repo. Results only.</footer>
+</body>
+</html>
