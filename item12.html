@@ -347,10 +347,43 @@ footer { padding:48px 0 64px; color:var(--muted); font-size:14px; }
 </section>
 
 <section class="wrap" id="ppa">
-  <h2>PPA：Own 的 1-cycle 乘法器是用時脈換來的</h2>
-  <p class="prose">用 Yosys 0.33 把 Own 的 ALU 與 MUL/DIV 單元合成成通用邏輯閘（AND/OR/XOR/MUX，沒有製程庫），比較閘數與最長路徑的閘級數。這只能看相對大小，不是實際面積或 MHz。</p>
-  <div class="tbl"><table class="num2 num3"><thead><tr><th>電路</th><th>cells（Yosys 通用閘）</th><th>最長路徑（閘級數）</th><th>說明</th></tr></thead><tbody><tr><td>ALU（alu.sv）</td><td>1,441</td><td>61</td><td>EX 級原本的關鍵路徑</td></tr><tr><td>MUL/DIV 整個單元（muldiv.sv）</td><td>8,460</td><td>127</td><td>含 1-cycle 組合乘法器與 33-cycle 除法器</td></tr><tr><td>只看 33×33 組合乘法器</td><td>7,246</td><td>90</td><td>Own 的單週期 MUL 資料路徑</td></tr><tr><td>迭代乘法器，8 bit/cycle（4 cycles）</td><td>1,691</td><td>80</td><td>Rocket 類做法的示意</td></tr></tbody></table></div>
-  <p class="prose">讀法：Own 把 33×33 乘法器整個放進 EX 一個 cycle，它的路徑約是 ALU 的 1.5 倍，所以如果真的做時序收斂，EX 級的時脈會被乘法器拖慢。粗估若時脈因此降到約 1/1.5，Own 的 GEMM32 等效時間約等於 ALU 時脈下 45 萬 cycles，已經比 Rocket 的 41 萬還多。迭代乘法器面積只有約四分之一，但要 4 個以上 cycles，這就是 Rocket 選的方向；CVA6 則是把乘法器切成 2 級管線（Thales 模型裡 MUL duration = 2）。Thales 團隊用同樣的流程先在 perf model 試 dual-issue，結果是 CoreMark/MHz 約 +40%，但面積與功耗也跟著上升，這正是「先用模型算 cycle，再用 PPA 決定值不值得」的例子。</p>
+  <h2>PPA：為什麼「cycle 少」不等於「比較快」</h2>
+  <p class="prose">執行時間 = cycle 數 × 每個 cycle 的長度。cycle 的長度由一個 cycle 內最長的那段邏輯決定。Own 把整個 33×33 乘法器放在 EX 一個 cycle 內完成，所以<b>整個程式的每一個 cycle</b>（包括沒有在乘法的 cycle）都要拉長到能等乘法器算完。Rocket 把乘法拆成好幾個短 cycle，每個 cycle 很短，但一個 MUL 要多跑幾個 cycle。</p>
+  <div class="scope"><svg viewBox="0 0 900 200" role="img" aria-label="Clock period comparison">
+    <text x="0" y="40" font-size="14" fill="#15212e">Own：1-cycle MUL</text>
+    <rect x="200" y="22" width="284" height="30" rx="4" fill="#f3e3e1" stroke="#b3261e"/><text x="342" y="42" font-size="13" text-anchor="middle" fill="#b3261e">MUL 947 ps</text>
+    <text x="0" y="95" font-size="14" fill="#15212e">迭代（Rocket 類）</text>
+    <g fill="#e3f0ea" stroke="#0b7a5e"><rect x="200" y="77" width="174" height="30" rx="4"/><rect x="374" y="77" width="174" height="30" rx="4"/><rect x="548" y="77" width="174" height="30" rx="4"/><rect x="722" y="77" width="174" height="30" rx="4"/></g>
+    <g font-size="13" text-anchor="middle" fill="#0b7a5e"><text x="287" y="97">8 bit · 615 ps</text><text x="461" y="97">8 bit · 615 ps</text><text x="635" y="97">8 bit · 615 ps</text><text x="809" y="97">8 bit · 615 ps</text></g>
+    <text x="0" y="150" font-size="14" fill="#15212e">ALU（參考）</text>
+    <rect x="200" y="132" width="147" height="30" rx="4" fill="#fff" stroke="#566577"/><text x="273" y="152" font-size="13" text-anchor="middle" fill="#566577">489 ps</text>
+    <line x1="484" y1="14" x2="484" y2="172" stroke="#b3261e" stroke-dasharray="4 4"/><line x1="374" y1="70" x2="374" y2="172" stroke="#0b7a5e" stroke-dasharray="4 4"/>
+    <text x="200" y="192" font-size="12" fill="#566577">虛線 = 時脈邊緣。比例尺：1 px = 3.33 ps（Nangate45 typical）</text>
+  </svg></div>
+  <div class="tbl"><table class="num2 num3"><thead><tr><th>電路</th><th>面積（µm²）</th><th>最長路徑（ps）</th><th>說明</th></tr></thead><tbody><tr><td>ALU（alu.sv）</td><td>1,522</td><td>489</td><td>EX 級本來的最長路徑</td></tr><tr><td>33×33 組合乘法器（Own 的 1-cycle MUL）</td><td>10,331</td><td>947</td><td>Own 每個 cycle 都要等它</td></tr><tr><td>MUL/DIV 整個單元（muldiv.sv）</td><td>11,993</td><td>1,093</td><td>再加上除法器與結果選擇</td></tr><tr><td>迭代乘法器每一步，8 bit/cycle（4 cycles）</td><td>3,500</td><td>615</td><td>Rocket 類做法的示意</td></tr></tbody></table></div>
+  <p class="caption">Yosys 0.33 + ABC 對開源 Nangate 45nm typical cell library 合成，只看單一模組內的組合邏輯延遲，沒有繞線，也沒有 Booth/Wallace 等商用工具會做的最佳化，只能當相對比較。Own 整顆核心的實際關鍵路徑也可能在別處（例如同週期的 cache hit），這裡只比 EX 級。</p>
+  <div class="panel">
+    <label for="ratio"><b>Own 的 cycle 比 Rocket 長幾倍：</b><span id="ratio-out">1.54×</span></label>
+    <input id="ratio" type="range" min="1" max="2.2" step="0.01" value="1.54" style="width:100%;margin:10px 0">
+    <div id="ratio-bars"></div>
+    <p id="ratio-verdict" style="margin:8px 0 0"></p>
+    <p class="caption">損益兩平點是 413,330 ÷ 305,582 ≈ 1.35 倍：Own 的 cycle 只要比 Rocket 長超過 35%，Own 就會比 Rocket 慢。上表的 947 ÷ 615 ≈ 1.54、947 ÷ 489 ≈ 1.94 都超過 1.35。</p>
+  </div>
+  <script>
+  (function(){
+    const OWN=305582, RK=413330, el=document.getElementById('ratio');
+    function row(t,v,m,c,n){return '<div style="display:flex;align-items:center;gap:10px;margin:5px 0;font-size:14px"><span style="min-width:110px">'+t+'</span><div style="flex:1;background:#eef1f4;height:20px;border-radius:3px"><div style="width:'+(v/m*100).toFixed(1)+'%;height:20px;border-radius:3px;background:'+c+'"></div></div><span style="min-width:130px;text-align:right;font-family:var(--mono)">'+n+'</span></div>';}
+    function draw(){
+      const r=+el.value, own=OWN*r, m=Math.max(own,RK)*1.02;
+      document.getElementById('ratio-out').textContent=r.toFixed(2)+'×';
+      document.getElementById('ratio-bars').innerHTML=row('cycles：Own',OWN,RK*1.02,'#e8a091',OWN.toLocaleString())+row('cycles：Rocket',RK,RK*1.02,'#8cc7b3',RK.toLocaleString())+row('時間：Own',own,m,'#b3261e',Math.round(own).toLocaleString())+row('時間：Rocket',RK,m,'#0b7a5e',RK.toLocaleString());
+      const d=(own/RK-1)*100;
+      document.getElementById('ratio-verdict').textContent=d<0?'Own 仍然先跑完，少 '+Math.abs(d).toFixed(1)+'% 時間。':'Rocket 先跑完：Own 雖然少 '+(RK-OWN).toLocaleString()+' cycles，卻多花 '+d.toFixed(1)+'% 時間。';
+    }
+    el.addEventListener('input',draw); draw();
+  })();
+  </script>
+  <p class="prose">面積也一樣：組合乘法器 10,331 µm²，是 ALU 的約 7 倍、迭代一步的約 3 倍。CVA6 的折衷是把乘法器切成 2 級管線（Thales 模型 MUL duration = 2），每個 MUL 只多約 1 cycle、cycle 也不必拉長。Thales 團隊在 perf model 先試 dual-issue，CoreMark/MHz 約 +40%，面積與功耗也跟著上升，這就是「先用模型算 cycle，再用 PPA 決定值不值得」。</p>
 </section>
 
 <section class="wrap" id="g64">
