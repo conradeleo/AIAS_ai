@@ -1,0 +1,286 @@
+<!DOCTYPE html>
+<html lang="zh-Hant">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>M16 白話版：MobileNetV2 與 ResNet18 跑在自己的 RISC-V 核心上</title>
+<meta name="description" content="Milestone 16 設計筆記的白話版：兩個 INT8 神經網路在自製 5 級管線 RISC-V 核心上端到端推論、cycle 花在哪、cache 什麼時候有用、軟體優化，以及和老師要求的對照。">
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link href="https://fonts.googleapis.com/css2?family=IBM+Plex+Mono:wght@400;500&family=IBM+Plex+Sans+Condensed:wght@500;600;700&family=IBM+Plex+Sans:wght@400;500;600&display=swap" rel="stylesheet">
+<style>
+:root { --paper:#e9edf1; --grid:#d8dee5; --panel:#fff; --ink:#15212e; --muted:#566577; --trace:#2350c8;
+  --pass:#0b7a5e; --fail:#b3261e; --block:#9a6a00; --hold:#6b4fbb; --rule:#c9d1da;
+  --cond:"IBM Plex Sans Condensed","Arial Narrow",sans-serif; --sans:"IBM Plex Sans","PingFang TC","Noto Sans TC",system-ui,sans-serif;
+  --mono:"IBM Plex Mono",ui-monospace,monospace; }
+* { box-sizing:border-box; }
+body { margin:0; color:var(--ink); font:17px/1.65 var(--sans); background-color:var(--paper);
+  background-image:linear-gradient(var(--grid) 1px,transparent 1px),linear-gradient(90deg,var(--grid) 1px,transparent 1px);
+  background-size:24px 24px; }
+a { color:var(--trace); }
+.wrap { max-width:1120px; margin:0 auto; padding:0 24px; }
+.prose { max-width:70ch; }
+nav.top { padding-top:24px; font-size:15px; }
+header.hero { padding-top:40px; padding-bottom:12px; }
+.hero h1 { font:700 clamp(34px,5.2vw,60px)/1.05 var(--cond); margin:0 0 18px; max-width:20ch; }
+.hero p.lede { font-size:19px; color:var(--muted); margin:0; max-width:62ch; }
+section { padding-top:48px; }
+h2 { font:600 30px/1.15 var(--cond); margin:0 0 12px; }
+h3 { font:600 19px/1.3 var(--sans); margin:0 0 6px; }
+.panel { background:var(--panel); border:1px solid var(--rule); border-radius:6px; padding:18px 20px; margin:16px 0; }
+.qa dt { font-weight:600; margin-top:14px; }
+.qa dd { margin:4px 0 0; }
+.tbl { overflow-x:auto; margin:14px 0; }
+table { border-collapse:collapse; background:var(--panel); border:1px solid var(--rule); min-width:640px; width:100%; font-size:15px; }
+th,td { text-align:left; padding:8px 12px; border-bottom:1px solid var(--rule); vertical-align:top; }
+th { font:600 14px var(--sans); color:var(--muted); background:#f5f7f9; }
+table.num2 td:nth-child(2), table.num3 td:nth-child(3) { font-family:var(--mono); white-space:nowrap; text-align:right; }
+.scope { background:var(--panel); border:1px solid var(--rule); border-radius:6px; padding:14px; overflow-x:auto; margin:14px 0; }
+.scope svg { display:block; min-width:900px; width:100%; height:auto; }
+.caption { font-size:14px; color:var(--muted); }
+ol.errs { list-style:none; padding:0; margin:0; counter-reset:e; }
+ol.errs li { background:var(--panel); border:1px solid var(--rule); border-radius:6px; padding:14px 18px 6px; margin:12px 0; position:relative; }
+ol.errs li h3::before { counter-increment:e; content:counter(e) ". "; color:var(--muted); }
+ol.errs p { margin:4px 0 10px; }
+p.fix { color:#24394f; }
+.sev { float:right; font:600 13px var(--sans); padding:1px 10px; border-radius:10px; }
+.sev-h { background:#f3e3e1; color:var(--fail); } .sev-m { background:#f6ecd6; color:var(--block); } .sev-l { background:#e3f0ea; color:var(--pass); }
+code { font-family:var(--mono); font-size:0.92em; }
+.key { border-left:4px solid var(--trace); }
+footer { padding:48px 0 64px; color:var(--muted); font-size:14px; }
+
+table.num4 td:nth-child(4) { font-family:var(--mono); white-space:nowrap; text-align:right; }
+.toc { display:flex; flex-wrap:wrap; gap:8px 18px; font-size:15px; margin-top:18px; }
+.kpis { display:grid; grid-template-columns:repeat(auto-fit,minmax(200px,1fr)); gap:12px; margin:18px 0; }
+.kpi { background:var(--panel); border:1px solid var(--rule); border-radius:6px; padding:14px 16px; }
+.kpi b { display:block; font:600 30px/1.1 var(--cond); }
+.kpi span { font-size:14px; color:var(--muted); }
+.ex { border-left:4px solid var(--block); }
+.oops { border-left:4px solid var(--fail); }
+.ok { border-left:4px solid var(--pass); }
+.tag { display:inline-block; font:600 12px var(--sans); padding:1px 9px; border-radius:10px; margin-right:6px; }
+.tag-ok { background:#e3f0ea; color:var(--pass); } .tag-ch { background:#f6ecd6; color:var(--block); } .tag-no { background:#f3e3e1; color:var(--fail); }
+.btn { display:inline-block; padding:6px 14px; border:1px solid var(--trace); border-radius:4px; text-decoration:none; font-size:15px; margin:4px 8px 4px 0; background:#fff; }
+h2 small { font:500 16px var(--sans); color:var(--muted); margin-left:8px; }
+</style>
+</head>
+<body>
+<nav class="wrap top"><a href="index.html">← 回到 RISC-V AI Engineering Platform</a> · <a href="item12.html">Item 12 檢查</a></nav>
+<header class="wrap hero">
+  <h1>M16 白話版：兩個神經網路跑在自己做的 CPU 上</h1>
+  <p class="lede">把一張 32x32 的圖片交給一顆我們自己用 SystemVerilog 寫的 RISC-V 核心，讓它用整數算完整個 MobileNetV2 或 ResNet18，吐出「這是貓」。
+  這頁用直白的方式講 Milestone 16 的兩份設計筆記：做了什麼、怎麼證明是對的、時間花在哪、哪裡猜錯了，以及有沒有亂改老師的題目。</p>
+  <div class="kpis">
+    <div class="kpi"><b>30 / 30</b><span>本機 autograder（M16 必做）</span></div>
+    <div class="kpi"><b>84.97%</b><span>MobileNetV2 INT8 準確率（FP32 85.19%）</span></div>
+    <div class="kpi"><b>79.46%</b><span>ResNet18 INT8 準確率（FP32 79.47%）</span></div>
+    <div class="kpi"><b>2.53× / 2.47×</b><span>軟體優化後整個網路變快（64 KiB cache）</span></div>
+  </div>
+  <p class="toc"><a href="#big">一張圖看懂</a><a href="#score">分數</a><a href="#mn">Part 1：MobileNetV2</a><a href="#rn">Part 2：ResNet18</a><a href="#tricks">設計巧思</a><a href="#rules">有沒有亂改題目</a><a href="#limits">還沒做完的</a></p>
+</header>
+
+<section class="wrap" id="big">
+  <h2>一張圖看懂：答案怎麼來、怎麼證明是對的</h2>
+  <div class="scope"><svg viewBox="0 0 1000 250" role="img" aria-label="從訓練好的模型到三方比對"><defs><marker id="ah" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto"><path d="M0,0 L10,5 L0,10 z" fill="#566577"/></marker></defs><rect x="0" y="20" width="170" height="56" rx="5" fill="#fff" stroke="#2350c8"/><text x="85.0" y="47.0" font-size="14" text-anchor="middle" fill="#15212e">PyTorch 訓練</text><text x="85.0" y="64.0" font-size="12" text-anchor="middle" fill="#566577">CIFAR-10，30 epochs</text><rect x="0" y="110" width="170" height="56" rx="5" fill="#fff" stroke="#2350c8"/><text x="85.0" y="137.0" font-size="14" text-anchor="middle" fill="#15212e">INT8 量化</text><text x="85.0" y="154.0" font-size="12" text-anchor="middle" fill="#566577">存成 model JSON</text><line x1="85" y1="76" x2="85" y2="108" stroke="#566577" stroke-width="1.5" marker-end="url(#ah)"/><rect x="220" y="110" width="170" height="56" rx="5" fill="#fff" stroke="#2350c8"/><text x="305.0" y="137.0" font-size="14" text-anchor="middle" fill="#15212e">gen_model.py</text><text x="305.0" y="154.0" font-size="12" text-anchor="middle" fill="#566577">build 時產生 C header</text><line x1="170" y1="138" x2="218" y2="138" stroke="#566577" stroke-width="1.5" marker-end="url(#ah)"/><rect x="440" y="110" width="170" height="56" rx="5" fill="#fff" stroke="#2350c8"/><text x="525.0" y="137.0" font-size="14" text-anchor="middle" fill="#15212e">同一份 C 程式</text><text x="525.0" y="154.0" font-size="12" text-anchor="middle" fill="#566577">nn_ops.h 的 kernel</text><line x1="390" y1="138" x2="438" y2="138" stroke="#566577" stroke-width="1.5" marker-end="url(#ah)"/><rect x="670" y="20" width="170" height="52" rx="5" fill="#fff" stroke="#2350c8"/><text x="755.0" y="45.0" font-size="14" text-anchor="middle" fill="#15212e">host 執行檔</text><text x="755.0" y="62.0" font-size="12" text-anchor="middle" fill="#566577">golden 答案</text><line x1="610" y1="138" x2="668" y2="46" stroke="#566577" stroke-width="1.5" marker-end="url(#ah)"/><rect x="670" y="96" width="170" height="52" rx="5" fill="#fff" stroke="#2350c8"/><text x="755.0" y="121.0" font-size="14" text-anchor="middle" fill="#15212e">ISA 模擬器</text><text x="755.0" y="138.0" font-size="12" text-anchor="middle" fill="#566577">Python，跑 ELF</text><line x1="610" y1="138" x2="668" y2="122" stroke="#566577" stroke-width="1.5" marker-end="url(#ah)"/><rect x="670" y="172" width="170" height="52" rx="5" fill="#fff" stroke="#2350c8"/><text x="755.0" y="197.0" font-size="14" text-anchor="middle" fill="#15212e">RTL（Verilator）</text><text x="755.0" y="214.0" font-size="12" text-anchor="middle" fill="#566577">我們的 5 級管線 + cache</text><line x1="610" y1="138" x2="668" y2="198" stroke="#566577" stroke-width="1.5" marker-end="url(#ah)"/><rect x="880" y="20" width="110" height="204" rx="5" fill="#e3f0ea" stroke="#0b7a5e"/><text x="935" y="112" font-size="14" text-anchor="middle" fill="#0b7a5e">逐個 word</text><text x="935" y="132" font-size="14" text-anchor="middle" fill="#0b7a5e">完全相同</text><line x1="840" y1="46" x2="878" y2="46" stroke="#566577" stroke-width="1.5" marker-end="url(#ah)"/><line x1="840" y1="122" x2="878" y2="122" stroke="#566577" stroke-width="1.5" marker-end="url(#ah)"/><line x1="840" y1="198" x2="878" y2="198" stroke="#566577" stroke-width="1.5" marker-end="url(#ah)"/><rect x="220" y="196" width="390" height="46" rx="5" fill="#f1edfa" stroke="#6b4fbb"/><text x="415.0" y="224.0" font-size="14" text-anchor="middle" fill="#15212e">Python 整數參考模型（獨立寫的）</text><line x1="415" y1="196" x2="525" y2="168" stroke="#6b4fbb" stroke-width="1.5" stroke-dasharray="5 4" marker-end="url(#ah)"/><text x="625" y="240" font-size="12" fill="#6b4fbb">← 另外比一次：抓「同一份 C 一起錯」</text></svg></div>
+  <div class="panel prose key">
+  <dl class="qa">
+    <dt>為什麼要三邊都跑？</dt>
+    <dd>host（一般電腦）算出標準答案；ISA 模擬器檢查「編譯出來的 RISC-V 指令」本身對不對；RTL 檢查「我們做的硬體」照著這些指令執行有沒有出錯。三邊的輸出要<b>逐個 word 完全相同</b>。</dd>
+    <dt>三邊都一樣，為什麼還不夠？</dt>
+    <dd>因為三邊跑的是<b>同一份 C 程式</b>。如果 C 程式本身把公式寫錯，三邊會很有默契地錯成一樣。所以另外用 Python 獨立寫了一份整數版的網路，多張圖片的 logits 都要和 C 一模一樣。這個檢查本身也測過：故意改壞一個權重，它一定要抓到。</dd>
+    <dt>為什麼不用「誤差在 1% 內」這種比法？</dt>
+    <dd>我們的核心沒有浮點運算器，整條路都是整數（int8 × int8 → int32，再用 <code>mulh</code> 縮回 int8），結果是確定的，所以可以要求、也應該要求每個 bit 都一樣。</dd>
+  </dl>
+  </div>
+  <a class="btn" href="run/co/rvemu.html?img=programs/m16_mobilenet.json&amp;run=1">在瀏覽器裡跑 MobileNetV2（測試圖片 0：貓）</a>
+  <p class="caption">按鈕會在別人寫的網頁 RISC-V 模擬器裡跑同一支編好的程式，大約 2,100 萬條指令、幾秒鐘，畫面上會顯示圖片、10 個 logits 和是否等於 host 的答案。</p>
+</section>
+
+<section class="wrap" id="score">
+  <h2>分數表現</h2>
+  <p class="prose">M16 必做共 30 分，MobileNetV2 和 ResNet18 各 15 分，結構完全對稱：端到端 10 分、兩個 operator 各 1 分、三個分析項各 1 分。
+  端到端與 operator 由 grader 從原始碼重新編譯、自動比對；分析項 grader 只檢查檔案在不在，內容由助教讀書面說明評分。</p>
+  <div class="tbl"><table class="num2"><thead><tr><th>項目</th><th>配分</th><th>怎麼評</th><th>本機 grader</th></tr></thead><tbody><tr><td>9.1 MobileNet 端到端</td><td>10</td><td>grader：host == RTL</td><td>PASS</td></tr><tr><td>9.2 Depthwise</td><td>1</td><td>grader：bench 三方比對</td><td>PASS</td></tr><tr><td>9.3 Pointwise</td><td>1</td><td>grader：bench 三方比對</td><td>PASS</td></tr><tr><td>9.4 各 operator 的 cycle 分析</td><td>1</td><td>grader 查檔案 + 助教看分析</td><td>PASS</td></tr><tr><td>9.5 cache 效能</td><td>1</td><td>grader 查 JSON + 助教看分析</td><td>PASS</td></tr><tr><td>9.6 軟體優化</td><td>1</td><td>grader 查 JSON + 助教對照程式差異</td><td>PASS</td></tr><tr><td>9R.1 ResNet18 端到端</td><td>10</td><td>grader：host == RTL</td><td>PASS</td></tr><tr><td>9R.2 3x3 卷積</td><td>1</td><td>grader：bench 三方比對</td><td>PASS</td></tr><tr><td>9R.3 Residual add</td><td>1</td><td>grader：bench 三方比對</td><td>PASS</td></tr><tr><td>9R.4 cycle 分析</td><td>1</td><td>grader 查檔案 + 助教</td><td>PASS</td></tr><tr><td>9R.5 cache 效能</td><td>1</td><td>grader 查 JSON + 助教</td><td>PASS</td></tr><tr><td>9R.6 軟體優化</td><td>1</td><td>grader 查 JSON + 助教</td><td>PASS</td></tr><tr><td><b>合計</b></td><td><b>30</b></td><td></td><td><b>30/30</b></td></tr></tbody></table></div>
+  <p class="caption">「本機」= 在課程 Docker 用 <code>grader.py --milestone 16</code> 跑。官方評分時 cache 設定由評分者指定，所以時間預算用最慢的情況（cache 關閉）估：全部 6 支程式 107 秒，官方上限 1 小時、單次 RTL 30 分鐘。</p>
+  <div class="scope"><svg viewBox="0 0 920 152" role="img" aria-label="時間預算"><text x="0" y="31" font-size="14" fill="#15212e">ISA 模擬器（6 支）</text><rect x="230" y="16" width="24.8" height="22" rx="3" fill="#2350c8" opacity="0.85"/><text x="262.8" y="32" font-size="13" font-family="IBM Plex Mono,monospace" fill="#15212e">84.2 s</text><text x="0" y="65" font-size="14" fill="#15212e">RTL（6 支）</text><rect x="230" y="50" width="6.7" height="22" rx="3" fill="#2350c8" opacity="0.85"/><text x="244.7" y="66" font-size="13" font-family="IBM Plex Mono,monospace" fill="#15212e">22.8 s</text><text x="0" y="99" font-size="14" fill="#15212e">合計</text><rect x="230" y="84" width="31.5" height="22" rx="3" fill="#0b7a5e" opacity="0.85"/><text x="269.5" y="100" font-size="13" font-family="IBM Plex Mono,monospace" fill="#15212e">107 s</text><line x1="760.5" y1="6" x2="760.5" y2="134" stroke="#b3261e" stroke-dasharray="4 4"/><text x="754.5" y="146" font-size="12" text-anchor="end" fill="#b3261e">目標 ≤ 1,800 s（官方 1 小時的一半）</text></svg></div>
+</section>
+
+<section class="wrap" id="mn">
+  <h2>Part 1：MobileNetV2 <small>Item 9.1–9.6</small></h2>
+
+  <h3>做了什麼</h3>
+  <p class="prose">在 CIFAR-10（10 類、32x32 的小圖）上從頭訓練一個縮小版的 MobileNetV2，再自己寫 INT8 量化：權重每個輸出通道一個 scale，activation 每個 tensor 一個 scale，BatchNorm 折進 conv。
+  量化後準確率只掉 0.22 個百分點（85.19% → 84.97%），而且這個 84.97% 是拿<b>跑在核心上的同一份 C 程式</b>在 10,000 張測試圖上量的。</p>
+  <div class="tbl"><table class="num2"><thead><tr><th></th><th>值</th></tr></thead><tbody><tr><td>每次推論的乘加（MAC）</td><td>2,332,416</td></tr><tr><td>INT8 權重</td><td>86,832 B</td></tr><tr><td>資料記憶體用量</td><td>141,404 B / 1 MiB（13.5%）</td></tr><tr><td>kernel 呼叫</td><td>23 層</td></tr><tr><td>naive 版指令數</td><td>約 2,020 萬條</td></tr></tbody></table></div>
+
+  <div class="panel prose ex">
+    <h3>例子：為什麼一定要「訓練過」的權重？</h3>
+    <p>requant 之後要把數字夾在 −128～127，C 裡是兩個 <code>if</code>，也就是兩個分支。隨機權重和真實權重讓數字落在邊界外的頻率完全不同，分支跳不跳就不同，cycle 數也跟著變，雖然演算法一行都沒改。
+    另外，隨機權重沒有「應該達到的準確率」，量化掉 10% 到底合不合理根本無從判斷。所以 M16 所有 cycle 數都是在訓練後的模型上量的。</p>
+  </div>
+
+  <h3>9.2 / 9.3 兩個 operator 也是對的</h3>
+  <p class="prose">bench 測的不是另外寫的 kernel，而是<b>網路裡真的那一層</b>（<code>b2_1dw</code>：96 通道 8x8 的 depthwise；<code>b2_1pj</code>：96 → 32 通道的 pointwise），輸入是那一層在端到端推論裡真的收到的資料。naive 和 opt 兩個版本、cache 開與關，host、ISA 模擬器、RTL 全部相同。</p>
+  <div class="tbl"><table class="num2 num3"><thead><tr><th>程式</th><th>naive cycles（64 KiB）</th><th>opt cycles</th><th>三方比對</th></tr></thead><tbody><tr><td>bench_dw（depthwise）</td><td>1,193,996</td><td>428,520</td><td>PASS</td></tr><tr><td>bench_pw（pointwise）</td><td>1,822,688</td><td>730,286</td><td>PASS</td></tr><tr><td>mobilenet_infer（整個網路）</td><td>25,868,332</td><td>10,220,494</td><td>PASS</td></tr></tbody></table></div>
+
+  <h3>9.4 時間花在哪：每一拍都算得出來</h3>
+  <p class="prose">每個 cycle 只會落在四種情況之一：真的在執行指令、分支跳走時沖掉 2 拍、load 完馬上要用而停 1 拍、或是在等記憶體。四項加起來剛好等於總數，一拍不差。</p>
+  <div class="scope"><svg viewBox="0 0 920 232" role="img" aria-label="MobileNet operator 的 cycle 拆解"><text x="0" y="48" font-size="14" fill="#15212e">Depthwise，沒有 cache</text><rect x="245.0" y="32" width="93.1" height="24" fill="#2350c8" opacity="0.85"/><rect x="338.1" y="32" width="20.3" height="24" fill="#9a6a00" opacity="0.85"/><rect x="358.4" y="32" width="4.6" height="24" fill="#6b4fbb" opacity="0.85"/><rect x="363.0" y="32" width="152.1" height="24" fill="#b3261e" opacity="0.85"/><text x="523.1" y="49" font-size="13" font-family="IBM Plex Mono,monospace" fill="#15212e">2,718,673</text><text x="509.1" y="49" font-size="12" text-anchor="end" fill="#fff">等記憶體 56%</text><text x="0" y="86" font-size="14" fill="#15212e">Depthwise，64 KiB cache</text><rect x="245.0" y="70" width="93.1" height="24" fill="#2350c8" opacity="0.85"/><rect x="338.1" y="70" width="20.3" height="24" fill="#9a6a00" opacity="0.85"/><rect x="358.4" y="70" width="4.6" height="24" fill="#6b4fbb" opacity="0.85"/><rect x="363.0" y="70" width="0.6" height="24" fill="#b3261e" opacity="0.85"/><text x="371.6" y="87" font-size="13" font-family="IBM Plex Mono,monospace" fill="#15212e">1,193,996</text><text x="0" y="124" font-size="14" fill="#15212e">Pointwise，沒有 cache</text><rect x="245.0" y="108" width="141.0" height="24" fill="#2350c8" opacity="0.85"/><rect x="386.0" y="108" width="39.6" height="24" fill="#9a6a00" opacity="0.85"/><rect x="425.6" y="108" width="359.4" height="24" fill="#b3261e" opacity="0.85"/><text x="793.0" y="125" font-size="13" font-family="IBM Plex Mono,monospace" fill="#15212e">5,435,353</text><text x="779.0" y="125" font-size="12" text-anchor="end" fill="#fff">等記憶體 67%</text><text x="0" y="162" font-size="14" fill="#15212e">Pointwise，64 KiB cache</text><rect x="245.0" y="146" width="141.0" height="24" fill="#2350c8" opacity="0.85"/><rect x="386.0" y="146" width="39.6" height="24" fill="#9a6a00" opacity="0.85"/><rect x="425.6" y="146" width="0.5" height="24" fill="#b3261e" opacity="0.85"/><text x="434.1" y="163" font-size="13" font-family="IBM Plex Mono,monospace" fill="#15212e">1,822,688</text><rect x="245" y="196" width="14" height="14" fill="#2350c8" opacity="0.85"/><text x="265" y="208" font-size="13" fill="#566577">執行指令</text><rect x="375" y="196" width="14" height="14" fill="#9a6a00" opacity="0.85"/><text x="395" y="208" font-size="13" fill="#566577">分支沖掉</text><rect x="505" y="196" width="14" height="14" fill="#6b4fbb" opacity="0.85"/><text x="525" y="208" font-size="13" fill="#566577">load-use</text><rect x="635" y="196" width="14" height="14" fill="#b3261e" opacity="0.85"/><text x="655" y="208" font-size="13" fill="#566577">等記憶體</text></svg></div>
+  <p class="prose">讀法：沒有 cache 時，一半以上的時間在等記憶體；有 64 KiB cache 之後，等記憶體幾乎消失，剩下的是<b>指令本身和分支</b>。
+  depthwise 每個乘加要 17 條指令，pointwise 只要 7.2 條，因為 depthwise 每個輸出只做 9 個乘加，卻要付完整的迴圈和邊界檢查；pointwise 每個輸出有 96 個乘加可以分攤。</p>
+  <div class="panel prose ex">
+    <h3>例子：為什麼要分 operator 報，不能只看總數？</h3>
+    <p>residual add 每個元素要 76 拍、miss rate 0.9999，是全網路最「難搞」的 operator；但它只佔總時間的 1.0%。只看整個網路的數字，這件事完全被稀釋掉了。</p>
+  </div>
+  <div class="scope"><svg viewBox="0 0 920 166" role="img" aria-label="MobileNet 各 op 佔總 cycle"><text x="0" y="31" font-size="14" fill="#15212e">1x1 conv（含 stem）</text><rect x="230" y="16" width="462.8" height="22" rx="3" fill="#2350c8" opacity="0.85"/><text x="700.8" y="32" font-size="13" font-family="IBM Plex Mono,monospace" fill="#15212e">90.9%</text><text x="0" y="65" font-size="14" fill="#15212e">depthwise</text><rect x="230" y="50" width="39.7" height="22" rx="3" fill="#2350c8" opacity="0.85"/><text x="277.7" y="66" font-size="13" font-family="IBM Plex Mono,monospace" fill="#15212e">7.8%</text><text x="0" y="99" font-size="14" fill="#15212e">residual add</text><rect x="230" y="84" width="5.1" height="22" rx="3" fill="#b3261e" opacity="0.85"/><text x="243.1" y="100" font-size="13" font-family="IBM Plex Mono,monospace" fill="#15212e">1.0%（但每元素 76 拍）</text><text x="0" y="133" font-size="14" fill="#15212e">GAP + FC</text><rect x="230" y="118" width="0.5" height="22" rx="3" fill="#2350c8" opacity="0.85"/><text x="238.5" y="134" font-size="13" font-family="IBM Plex Mono,monospace" fill="#15212e">0.1%</text></svg></div>
+  <p class="caption">naive、1 KiB/16 B/2-way，每層數字由 perf model 拆出，總和必須等於 RTL 的 54,494,588。</p>
+</section>
+
+<section class="wrap" id="cache">
+  <h2>9.5 / 9R.5 cache 什麼時候有用 <small>兩個網路一起看</small></h2>
+  <p class="prose">拉動滑桿換 cache 設定，看每個 operator 的 miss rate 怎麼變。兩個最重要的觀察都在這裡。</p>
+  <div class="panel">
+  <label for="cfg"><b>選一個 cache 設定：</b><span id="cfg-out"></span></label>
+  <input id="cfg" type="range" min="0" max="4" step="1" value="0" style="width:100%;margin:10px 0">
+  <div id="cfg-bars"></div>
+  <p id="cfg-note" style="margin:8px 0 0"></p>
+  <p class="caption">每條是 naive 版本的 data cache miss rate（miss 次數 ÷ 存取次數）。格式：容量 / 每條 line 大小 / 幾路。主記憶體第一個 word 要 10 拍。</p>
+</div>
+<script>
+(function(){
+  const D={"cfgs": ["1K/16B/2", "4K/16B/2", "4K/64B/2", "16K/32B/4", "64K/64B/4"], "miss": {"Depthwise": [0.0253, 0.0121, 0.0167, 0.0026, 0.0013], "Pointwise": [0.5047, 0.5042, 0.5151, 0.0009, 0.0005], "MobileNet 整個網路": [0.3813, 0.0762, 0.077, 0.0013, 0.0004], "3x3 卷積": [0.0404, 0.0008, 0.0002, 0.0003, 0.0002], "Residual add": [0.5299, 0.0583, 0.015, 0.0294, 0.015], "ResNet18 整個網路": [0.0471, 0.0126, 0.0074, 0.0043, 0.0021]}}, el=document.getElementById('cfg');
+  const notes=["1 KiB：pointwise 和 residual add 幾乎每次都 miss（衝突），depthwise、3x3 卷積已經很好。",
+    "4 KiB：容量變 4 倍，pointwise 完全沒改善（0.50 → 0.50）——證明問題不是容量，是撞同一組 set。",
+    "4 KiB、64 B line：line 變長，residual add 這種「讀一次就丟」的反而變好；pointwise 每次 miss 更貴，比不開 cache 還慢。",
+    "16 KiB、4 路：pointwise 突然掉到 0.0009，set 夠多、路數夠多，96 個通道終於放得下。",
+    "64 KiB：剩下的幾乎都是第一次讀的 miss。ResNet18 反而比 MobileNet 高，因為它有 699 KB 權重要讀一遍。"];
+  function draw(){
+    const i=+el.value; document.getElementById('cfg-out').textContent=D.cfgs[i];
+    let h='';
+    for(const [k,v] of Object.entries(D.miss)){
+      const r=v[i], w=Math.max(r*100,0.4), c=r>0.3?'#b3261e':(r>0.03?'#9a6a00':'#0b7a5e');
+      const sep=k.startsWith('3x3')?'<div style="height:8px"></div>':'';
+      h+=sep+'<div style="display:flex;align-items:center;gap:10px;margin:5px 0;font-size:14px"><span style="min-width:150px">'+k+'</span><div style="flex:1;background:#eef1f4;height:20px;border-radius:3px"><div style="width:'+w+'%;height:20px;border-radius:3px;background:'+c+'"></div></div><span style="min-width:70px;text-align:right;font-family:var(--mono)">'+r.toFixed(4)+'</span></div>';
+    }
+    document.getElementById('cfg-bars').innerHTML=h; document.getElementById('cfg-note').textContent=notes[i];
+  }
+  el.addEventListener('input',draw); draw();
+})();
+</script>
+  <div class="panel prose ex">
+    <h3>例子：pointwise 為什麼 4 KiB 還是每次都 miss？</h3>
+    <p>naive 的 pointwise 對每個輸出 pixel，要沿著 96 個輸入通道讀資料。8x8 的圖，一個通道 64 B，所以這 96 筆資料在記憶體裡每隔 64 B 一筆。
+    cache 用位址決定資料放哪一組（set），間隔剛好是 2 的冪次，就全部擠進同幾組：</p>
+  </div>
+  <div class="scope"><svg viewBox="0 0 920 150" role="img" aria-label="Pointwise 欄位只用到 32 個 set 中的 8 個"><rect x="10" y="20" width="24" height="26" rx="2" fill="#f3e3e1" stroke="#b3261e"/><rect x="10" y="50" width="24" height="26" rx="2" fill="#f3e3e1" stroke="#b3261e"/><text x="22" y="94" font-size="11" text-anchor="middle" fill="#566577">0</text><rect x="38" y="20" width="24" height="26" rx="2" fill="#fff" stroke="#c9d1da"/><rect x="38" y="50" width="24" height="26" rx="2" fill="#fff" stroke="#c9d1da"/><text x="50" y="94" font-size="11" text-anchor="middle" fill="#566577">1</text><rect x="66" y="20" width="24" height="26" rx="2" fill="#fff" stroke="#c9d1da"/><rect x="66" y="50" width="24" height="26" rx="2" fill="#fff" stroke="#c9d1da"/><text x="78" y="94" font-size="11" text-anchor="middle" fill="#566577">2</text><rect x="94" y="20" width="24" height="26" rx="2" fill="#fff" stroke="#c9d1da"/><rect x="94" y="50" width="24" height="26" rx="2" fill="#fff" stroke="#c9d1da"/><text x="106" y="94" font-size="11" text-anchor="middle" fill="#566577">3</text><rect x="122" y="20" width="24" height="26" rx="2" fill="#f3e3e1" stroke="#b3261e"/><rect x="122" y="50" width="24" height="26" rx="2" fill="#f3e3e1" stroke="#b3261e"/><text x="134" y="94" font-size="11" text-anchor="middle" fill="#566577">4</text><rect x="150" y="20" width="24" height="26" rx="2" fill="#fff" stroke="#c9d1da"/><rect x="150" y="50" width="24" height="26" rx="2" fill="#fff" stroke="#c9d1da"/><text x="162" y="94" font-size="11" text-anchor="middle" fill="#566577">5</text><rect x="178" y="20" width="24" height="26" rx="2" fill="#fff" stroke="#c9d1da"/><rect x="178" y="50" width="24" height="26" rx="2" fill="#fff" stroke="#c9d1da"/><text x="190" y="94" font-size="11" text-anchor="middle" fill="#566577">6</text><rect x="206" y="20" width="24" height="26" rx="2" fill="#fff" stroke="#c9d1da"/><rect x="206" y="50" width="24" height="26" rx="2" fill="#fff" stroke="#c9d1da"/><text x="218" y="94" font-size="11" text-anchor="middle" fill="#566577">7</text><rect x="234" y="20" width="24" height="26" rx="2" fill="#f3e3e1" stroke="#b3261e"/><rect x="234" y="50" width="24" height="26" rx="2" fill="#f3e3e1" stroke="#b3261e"/><text x="246" y="94" font-size="11" text-anchor="middle" fill="#566577">8</text><rect x="262" y="20" width="24" height="26" rx="2" fill="#fff" stroke="#c9d1da"/><rect x="262" y="50" width="24" height="26" rx="2" fill="#fff" stroke="#c9d1da"/><text x="274" y="94" font-size="11" text-anchor="middle" fill="#566577">9</text><rect x="290" y="20" width="24" height="26" rx="2" fill="#fff" stroke="#c9d1da"/><rect x="290" y="50" width="24" height="26" rx="2" fill="#fff" stroke="#c9d1da"/><text x="302" y="94" font-size="11" text-anchor="middle" fill="#566577">10</text><rect x="318" y="20" width="24" height="26" rx="2" fill="#fff" stroke="#c9d1da"/><rect x="318" y="50" width="24" height="26" rx="2" fill="#fff" stroke="#c9d1da"/><text x="330" y="94" font-size="11" text-anchor="middle" fill="#566577">11</text><rect x="346" y="20" width="24" height="26" rx="2" fill="#f3e3e1" stroke="#b3261e"/><rect x="346" y="50" width="24" height="26" rx="2" fill="#f3e3e1" stroke="#b3261e"/><text x="358" y="94" font-size="11" text-anchor="middle" fill="#566577">12</text><rect x="374" y="20" width="24" height="26" rx="2" fill="#fff" stroke="#c9d1da"/><rect x="374" y="50" width="24" height="26" rx="2" fill="#fff" stroke="#c9d1da"/><text x="386" y="94" font-size="11" text-anchor="middle" fill="#566577">13</text><rect x="402" y="20" width="24" height="26" rx="2" fill="#fff" stroke="#c9d1da"/><rect x="402" y="50" width="24" height="26" rx="2" fill="#fff" stroke="#c9d1da"/><text x="414" y="94" font-size="11" text-anchor="middle" fill="#566577">14</text><rect x="430" y="20" width="24" height="26" rx="2" fill="#fff" stroke="#c9d1da"/><rect x="430" y="50" width="24" height="26" rx="2" fill="#fff" stroke="#c9d1da"/><text x="442" y="94" font-size="11" text-anchor="middle" fill="#566577">15</text><rect x="458" y="20" width="24" height="26" rx="2" fill="#f3e3e1" stroke="#b3261e"/><rect x="458" y="50" width="24" height="26" rx="2" fill="#f3e3e1" stroke="#b3261e"/><text x="470" y="94" font-size="11" text-anchor="middle" fill="#566577">16</text><rect x="486" y="20" width="24" height="26" rx="2" fill="#fff" stroke="#c9d1da"/><rect x="486" y="50" width="24" height="26" rx="2" fill="#fff" stroke="#c9d1da"/><text x="498" y="94" font-size="11" text-anchor="middle" fill="#566577">17</text><rect x="514" y="20" width="24" height="26" rx="2" fill="#fff" stroke="#c9d1da"/><rect x="514" y="50" width="24" height="26" rx="2" fill="#fff" stroke="#c9d1da"/><text x="526" y="94" font-size="11" text-anchor="middle" fill="#566577">18</text><rect x="542" y="20" width="24" height="26" rx="2" fill="#fff" stroke="#c9d1da"/><rect x="542" y="50" width="24" height="26" rx="2" fill="#fff" stroke="#c9d1da"/><text x="554" y="94" font-size="11" text-anchor="middle" fill="#566577">19</text><rect x="570" y="20" width="24" height="26" rx="2" fill="#f3e3e1" stroke="#b3261e"/><rect x="570" y="50" width="24" height="26" rx="2" fill="#f3e3e1" stroke="#b3261e"/><text x="582" y="94" font-size="11" text-anchor="middle" fill="#566577">20</text><rect x="598" y="20" width="24" height="26" rx="2" fill="#fff" stroke="#c9d1da"/><rect x="598" y="50" width="24" height="26" rx="2" fill="#fff" stroke="#c9d1da"/><text x="610" y="94" font-size="11" text-anchor="middle" fill="#566577">21</text><rect x="626" y="20" width="24" height="26" rx="2" fill="#fff" stroke="#c9d1da"/><rect x="626" y="50" width="24" height="26" rx="2" fill="#fff" stroke="#c9d1da"/><text x="638" y="94" font-size="11" text-anchor="middle" fill="#566577">22</text><rect x="654" y="20" width="24" height="26" rx="2" fill="#fff" stroke="#c9d1da"/><rect x="654" y="50" width="24" height="26" rx="2" fill="#fff" stroke="#c9d1da"/><text x="666" y="94" font-size="11" text-anchor="middle" fill="#566577">23</text><rect x="682" y="20" width="24" height="26" rx="2" fill="#f3e3e1" stroke="#b3261e"/><rect x="682" y="50" width="24" height="26" rx="2" fill="#f3e3e1" stroke="#b3261e"/><text x="694" y="94" font-size="11" text-anchor="middle" fill="#566577">24</text><rect x="710" y="20" width="24" height="26" rx="2" fill="#fff" stroke="#c9d1da"/><rect x="710" y="50" width="24" height="26" rx="2" fill="#fff" stroke="#c9d1da"/><text x="722" y="94" font-size="11" text-anchor="middle" fill="#566577">25</text><rect x="738" y="20" width="24" height="26" rx="2" fill="#fff" stroke="#c9d1da"/><rect x="738" y="50" width="24" height="26" rx="2" fill="#fff" stroke="#c9d1da"/><text x="750" y="94" font-size="11" text-anchor="middle" fill="#566577">26</text><rect x="766" y="20" width="24" height="26" rx="2" fill="#fff" stroke="#c9d1da"/><rect x="766" y="50" width="24" height="26" rx="2" fill="#fff" stroke="#c9d1da"/><text x="778" y="94" font-size="11" text-anchor="middle" fill="#566577">27</text><rect x="794" y="20" width="24" height="26" rx="2" fill="#f3e3e1" stroke="#b3261e"/><rect x="794" y="50" width="24" height="26" rx="2" fill="#f3e3e1" stroke="#b3261e"/><text x="806" y="94" font-size="11" text-anchor="middle" fill="#566577">28</text><rect x="822" y="20" width="24" height="26" rx="2" fill="#fff" stroke="#c9d1da"/><rect x="822" y="50" width="24" height="26" rx="2" fill="#fff" stroke="#c9d1da"/><text x="834" y="94" font-size="11" text-anchor="middle" fill="#566577">29</text><rect x="850" y="20" width="24" height="26" rx="2" fill="#fff" stroke="#c9d1da"/><rect x="850" y="50" width="24" height="26" rx="2" fill="#fff" stroke="#c9d1da"/><text x="862" y="94" font-size="11" text-anchor="middle" fill="#566577">30</text><rect x="878" y="20" width="24" height="26" rx="2" fill="#fff" stroke="#c9d1da"/><rect x="878" y="50" width="24" height="26" rx="2" fill="#fff" stroke="#c9d1da"/><text x="890" y="94" font-size="11" text-anchor="middle" fill="#566577">31</text><text x="10" y="14" font-size="12" fill="#566577">1 KiB cache = 32 個 set × 2 格（way），每格放 16 B</text><text x="10" y="120" font-size="14" fill="#15212e">96 個通道的資料，間隔 64 B → 只落在紅色的 8 個 set，共 16 格。</text><text x="10" y="142" font-size="14" fill="#b3261e">96 份資料搶 16 格：每次讀都把別人擠掉，下一輪回來時全部都不在了。</text></svg></div>
+  <p class="prose">就像 96 個人只能坐 16 張椅子，每來一個就有人被擠走。把 cache 加大到 4 倍，椅子的分配規則沒變，照樣擠——這就是為什麼 1 KiB → 4 KiB 的 miss rate 是 0.5047 → 0.5042，幾乎沒動。直到 16 KiB/4-way，組數和每組的椅子都夠了，才一下掉到 0.0009。這和 M12 矩陣乘法 B 矩陣「沿著欄走」是同一個現象。</p>
+  <p class="prose">更糟的是 4 KiB/64 B：line 變長，每次 miss 要搬 64 B（10 + 15 拍），但資料一樣沒被重用，所以 pointwise 比<b>完全不開 cache 還慢 1.33 倍</b>。</p>
+  <div class="panel prose">
+    <h3>工作集多大？</h3>
+    <p>不是整個模型的 87 KB 權重，而是「這一層的輸入 + 輸出 + 這一層的權重」，最大約 12 + 12 + 幾 KB。所以 16 KiB 就夠，64 KiB 只再快 0.4%。小於 16 KiB 時，決定 miss 的是上面那種撞組，不是容量。</p>
+  </div>
+</section>
+
+<section class="wrap" id="mnopt">
+  <h2>9.6 MobileNet 軟體優化 <small>整個網路 2.53×</small></h2>
+  <div class="tbl"><table class=""><thead><tr><th>改了什麼</th><th>白話</th><th>省掉什麼</th></tr></thead><tbody><tr><td>輸入先複製到有 0 邊框的暫存區</td><td>先把圖片外圍補好 0，就不用每次問「這格在不在圖裡」</td><td>每個 tap 2 個比較 + 1 個分支</td></tr><tr><td>3x3 權重常駐暫存器（weight-stationary）</td><td>9 個權重先拿在手上，掃完整張圖才換</td><td>每個輸出 pixel 重新 load 9 次權重</td></tr><tr><td>1x1 做 2×4 register blocking</td><td>一次算 2 個輸出通道 × 4 個 pixel，8 個累加器</td><td>迴圈開銷每 8 個乘加才付一次；改成沿 pixel 連續讀，順便解掉撞組</td></tr><tr><td>add 迴圈展開 4 次</td><td>一圈做 4 個</td><td>迴圈的分支</td></tr></tbody></table></div>
+  <div class="tbl"><table class="num2 num3 num4"><thead><tr><th>naive → opt</th><th>沒有 cache</th><th>1 KiB</th><th>64 KiB</th></tr></thead><tbody><tr><td>Depthwise</td><td>1.89×</td><td>2.60×</td><td>2.79×</td></tr><tr><td>Pointwise</td><td>2.60×</td><td>4.23×</td><td>2.50×</td></tr><tr><td>MobileNet 整個網路</td><td>2.41×</td><td>3.71×</td><td>2.53×</td></tr></tbody></table></div>
+  <p class="prose">64 KiB 時，省下的 15.6M cycle 裡 71% 是少執行的指令、28% 是少沖掉的分支，等記憶體幾乎沒變——和 M12 矩陣乘法優化的結論一樣，大 cache 下瓶頸是「指令和控制流」。
+  1 KiB 時優化效果最大（3.71×），因為 pointwise 改成連續讀之後 miss rate 從 0.50 降到 0.17，光等記憶體就省了 24.2M 拍。</p>
+  <div class="panel prose oops">
+    <h3>老實說：優化也有副作用</h3>
+    <p>depthwise 優化後 miss rate 反而上升（0.0013 → 0.0032），多出來的是複製補邊和累加平面的存取；只是指令少了 58 萬條，整體還是贏。
+    沒有 cache 時優化只剩 2.41×，因為這些多出來的存取每次都要等 9 拍。為 cache 設計的優化，沒有 cache 時不是中性的。</p>
+  </div>
+</section>
+
+<section class="wrap" id="rn">
+  <h2>Part 2：ResNet18 <small>Item 9R.1–9R.6</small></h2>
+  <h3>為什麼還要做第二個網路？</h3>
+  <p class="prose">為了檢驗 MobileNet 上得到的結論是不是通用的，還是剛好只適用那種結構。ResNet18 的主力是一般的 3x3 卷積（每個輸出 9 × 輸入通道數個乘加），每個 block 都有跳接，權重是 MobileNet 的 8 倍，但乘加數差不多。</p>
+  <div class="tbl"><table class=""><thead><tr><th></th><th>MobileNetV2</th><th>ResNet18</th></tr></thead><tbody><tr><td>主力 operator</td><td>depthwise 3x3 + pointwise 1x1</td><td>一般 3x3 卷積</td></tr><tr><td>每次推論乘加</td><td>2.33 M</td><td>2.27 M</td></tr><tr><td>INT8 權重</td><td>87 KB</td><td>699 KB</td></tr><tr><td>資料記憶體用量</td><td>13.5%</td><td>69.2%</td></tr><tr><td>最小的空間尺寸</td><td>4x4</td><td>1x1</td></tr><tr><td>INT8 準確率（FP32）</td><td>84.97%（85.19%）</td><td>79.46%（79.47%）</td></tr></tbody></table></div>
+  <p class="prose">ResNet18 的權重佔了資料記憶體 69%，所以是它決定了「模型能做多寬」：再加寬一倍，權重就是 2.8 MB，放不下。</p>
+
+  <h3>9R.2 / 9R.3 正確性</h3>
+  <div class="tbl"><table class="num3 num4"><thead><tr><th>程式</th><th>測哪一層</th><th>naive cycles（64 KiB）</th><th>opt</th><th>三方比對</th></tr></thead><tbody><tr><td>bench_conv3x3</td><td>l1b1c1：16 → 16 通道、8x8</td><td>2,749,931</td><td>687,481</td><td>PASS</td></tr><tr><td>bench_resadd</td><td>l1b0add：1,024 個元素</td><td>24,319</td><td>18,816</td><td>PASS</td></tr><tr><td>resnet18_infer</td><td>整個網路</td><td>36,133,695</td><td>14,614,357</td><td>PASS</td></tr></tbody></table></div>
+
+  <h3>9R.4 兩個 operator 是兩個極端</h3>
+  <div class="scope"><svg viewBox="0 0 920 232" role="img" aria-label="ResNet18 operator 的 cycle 拆解"><text x="0" y="48" font-size="14" fill="#15212e">3x3 卷積，沒有 cache</text><rect x="245.0" y="32" width="178.2" height="24" fill="#2350c8" opacity="0.85"/><rect x="423.2" y="32" width="40.9" height="24" fill="#9a6a00" opacity="0.85"/><rect x="464.0" y="32" width="10.3" height="24" fill="#6b4fbb" opacity="0.85"/><rect x="474.4" y="32" width="310.6" height="24" fill="#b3261e" opacity="0.85"/><text x="793.0" y="49" font-size="13" font-family="IBM Plex Mono,monospace" fill="#15212e">6,469,282</text><text x="779.0" y="49" font-size="12" text-anchor="end" fill="#fff">等記憶體 58%</text><text x="0" y="86" font-size="14" fill="#15212e">3x3 卷積，64 KiB cache</text><rect x="245.0" y="70" width="178.2" height="24" fill="#2350c8" opacity="0.85"/><rect x="423.2" y="70" width="40.9" height="24" fill="#9a6a00" opacity="0.85"/><rect x="464.0" y="70" width="10.3" height="24" fill="#6b4fbb" opacity="0.85"/><text x="482.5" y="87" font-size="13" font-family="IBM Plex Mono,monospace" fill="#15212e">2,749,931</text><text x="0" y="124" font-size="14" fill="#15212e">Residual add，沒有 cache</text><rect x="245.0" y="108" width="1.4" height="24" fill="#2350c8" opacity="0.85"/><rect x="246.4" y="108" width="0.5" height="24" fill="#9a6a00" opacity="0.85"/><rect x="246.9" y="108" width="2.5" height="24" fill="#b3261e" opacity="0.85"/><text x="257.4" y="125" font-size="13" font-family="IBM Plex Mono,monospace" fill="#15212e">52,980</text><text x="243.4" y="125" font-size="12" text-anchor="end" fill="#fff">等記憶體 57%</text><text x="0" y="162" font-size="14" fill="#15212e">Residual add，64 KiB cache</text><rect x="245.0" y="146" width="1.4" height="24" fill="#2350c8" opacity="0.85"/><rect x="246.4" y="146" width="0.5" height="24" fill="#9a6a00" opacity="0.85"/><text x="255.0" y="163" font-size="13" font-family="IBM Plex Mono,monospace" fill="#15212e">24,319</text><rect x="245" y="196" width="14" height="14" fill="#2350c8" opacity="0.85"/><text x="265" y="208" font-size="13" fill="#566577">執行指令</text><rect x="375" y="196" width="14" height="14" fill="#9a6a00" opacity="0.85"/><text x="395" y="208" font-size="13" fill="#566577">分支沖掉</text><rect x="505" y="196" width="14" height="14" fill="#6b4fbb" opacity="0.85"/><text x="525" y="208" font-size="13" fill="#566577">load-use</text><rect x="635" y="196" width="14" height="14" fill="#b3261e" opacity="0.85"/><text x="655" y="208" font-size="13" fill="#566577">等記憶體</text></svg></div>
+  <div class="panel prose">
+    <dl class="qa">
+      <dt>3x3 卷積：重用最好</dt>
+      <dd>每個輸入被 9 × 輸出通道數個乘加用到，每個權重被所有 pixel 用到。64 KiB 時等記憶體只剩 0.1%，miss rate 0.0002。剩下的成本是 naive 每個 tap 的邊界檢查：每個乘加 14.5 條指令。</dd>
+      <dt>Residual add：完全沒有重用</dt>
+      <dd>兩個輸入各讀一次、輸出寫一次，之後再也不用。就算 64 KiB，miss rate 也停在 0.015，剛好就是「第一次讀」的那 50 次。cache 對它只能做到「一條 line 讀一次」。</dd>
+      <dt>但它不重要</dt>
+      <dd>add 只佔整個網路的 0.7%；3x3 卷積（含 shortcut）佔 98.7%。</dd>
+    </dl>
+  </div>
+  <div class="panel prose ex">
+    <h3>例子：residual add 在 1 KiB cache 比不開還慢</h3>
+    <p>bench 裡兩個輸入和輸出三個陣列各 1 KB、緊鄰著放；1 KiB/2-way 每一路剛好 512 B，所以三個陣列的同一個位置永遠落在同一組。三個人搶兩張椅子，每次都把別人趕走，還要多付寫回髒資料的時間：55,658 拍，比不開 cache 的 52,980 拍還多。到 4 KiB 組數夠了，問題就消失。</p>
+  </div>
+
+  <h3>9R.5 我原本猜錯了，而且錯在兩個地方</h3>
+  <div class="panel prose oops">
+    <p><b>原本的預測：</b>ResNet 每個 block 都有跳接，block 的輸入要一路活到相加，所以需要更多同時存在的緩衝區 → cache 壓力更大。</p>
+    <p><b>錯誤 1：緩衝區數量一樣。</b>兩個網路都只要 <b>3 個</b> activation buffer（MobileNet 3 × 12,288 B、ResNet 3 × 4,096 B）。因為我們做的 MobileNet<b>V2</b> 本來就有 residual，block 輸入一樣要活到相加；這個預測是拿「一層接一層、兩個 buffer 來回換」的 V1 當對照做的。</p>
+    <p><b>錯誤 2：壓力方向相反，而且看 cache 大小而定。</b></p>
+  </div>
+  <div class="tbl"><table class="num2 num3 num4"><thead><tr><th>整個網路的 miss rate（naive）</th><th>1 KiB</th><th>4 KiB</th><th>16 KiB</th><th>64 KiB</th></tr></thead><tbody><tr><td>MobileNetV2</td><td><b>0.381</b></td><td><b>0.076</b></td><td>0.0013</td><td>0.0004</td></tr><tr><td>ResNet18</td><td>0.047</td><td>0.013</td><td>0.0043</td><td><b>0.0021</b></td></tr></tbody></table></div>
+  <p class="prose">小 cache 時 ResNet 好 8 倍：決定壓力的是<b>單一層一次碰的資料量和讀取順序</b>，ResNet 的 activation 最大只有 4 KB，3x3 卷積重用又好；MobileNet 輸在 pointwise 撞組。
+  大 cache 時 ResNet 反而比較差：剩下的幾乎都是第一次讀的 miss，而 ResNet 有 699 KB 權重要讀一遍（699,056 ÷ 64 ≈ 10,923 條 line，實測總共 11,376 次 miss）。
+  結論：「同時需要幾個 buffer」這個結構上的數字，預測不了 cache 壓力。</p>
+</section>
+
+<section class="wrap" id="rnopt">
+  <h2>9R.6 ResNet18 軟體優化 <small>整個網路 2.47×</small></h2>
+  <p class="prose">kernel 和 MobileNet 共用同一套手法。單一 operator 來看，ResNet 的 3x3 卷積進步最多（4.00×），因為 naive 浪費最多；但整個網路只有 2.47×。原因藏在每個 stage 裡：</p>
+  <div class="scope"><svg viewBox="0 0 920 302" role="img" aria-label="每個 stage 的 cycles/MAC"><text x="0" y="31" font-size="14" fill="#15212e">l1（8x8） naive</text><rect x="230" y="16" width="487.7" height="22" rx="3" fill="#566577" opacity="0.85"/><text x="725.7" y="32" font-size="13" font-family="IBM Plex Mono,monospace" fill="#15212e">20.90 拍/乘加</text><text x="0" y="65" font-size="14" fill="#15212e">l1（8x8） opt</text><rect x="230" y="50" width="115.7" height="22" rx="3" fill="#0b7a5e" opacity="0.85"/><text x="353.7" y="66" font-size="13" font-family="IBM Plex Mono,monospace" fill="#15212e">4.96（4.2×）</text><text x="0" y="99" font-size="14" fill="#15212e">l2（4x4） naive</text><rect x="230" y="84" width="410.7" height="22" rx="3" fill="#566577" opacity="0.85"/><text x="648.7" y="100" font-size="13" font-family="IBM Plex Mono,monospace" fill="#15212e">17.60 拍/乘加</text><text x="0" y="133" font-size="14" fill="#15212e">l2（4x4） opt</text><rect x="230" y="118" width="126.9" height="22" rx="3" fill="#0b7a5e" opacity="0.85"/><text x="364.9" y="134" font-size="13" font-family="IBM Plex Mono,monospace" fill="#15212e">5.44（3.2×）</text><text x="0" y="167" font-size="14" fill="#15212e">l3（2x2） naive</text><rect x="230" y="152" width="340.7" height="22" rx="3" fill="#566577" opacity="0.85"/><text x="578.7" y="168" font-size="13" font-family="IBM Plex Mono,monospace" fill="#15212e">14.60 拍/乘加</text><text x="0" y="201" font-size="14" fill="#15212e">l3（2x2） opt</text><rect x="230" y="186" width="163.6" height="22" rx="3" fill="#0b7a5e" opacity="0.85"/><text x="401.6" y="202" font-size="13" font-family="IBM Plex Mono,monospace" fill="#15212e">7.01（2.1×）</text><text x="0" y="235" font-size="14" fill="#15212e">l4（1x1） naive</text><rect x="230" y="220" width="231.0" height="22" rx="3" fill="#566577" opacity="0.85"/><text x="469.0" y="236" font-size="13" font-family="IBM Plex Mono,monospace" fill="#15212e">9.90 拍/乘加</text><text x="0" y="269" font-size="14" fill="#15212e">l4（1x1） opt</text><rect x="230" y="254" width="275.8" height="22" rx="3" fill="#b3261e" opacity="0.85"/><text x="513.8" y="270" font-size="13" font-family="IBM Plex Mono,monospace" fill="#15212e">11.82（變慢）</text></svg></div>
+  <p class="caption">1 KiB/16 B/2-way，perf model 逐層拆解，總和等於 RTL。</p>
+  <div class="panel prose oops">
+    <h3>讓效能變差的優化：l4 慢了 18%</h3>
+    <p>weight-stationary 的「先把 9 個權重拿在手上」要靠<b>同一張圖上有很多 pixel</b>來攤提。l1 的圖是 8x8，有 64 個 pixel 分攤，快 4.2 倍；到了 l4 只剩 1x1，一個 pixel 都分攤不了。更糟的是：</p>
+  </div>
+  <div class="scope"><svg viewBox="0 0 920 170" role="img" aria-label="1x1 輸入補成 3x3 後，9 個位置只有 1 個是真的"><text x="40" y="16" font-size="14" fill="#15212e">naive：先檢查邊界</text><rect x="40" y="28" width="38" height="38" rx="3" fill="#fff" stroke="#c9d1da"/><text x="59" y="52" font-size="12" text-anchor="middle" fill="#566577">跳過</text><rect x="82" y="28" width="38" height="38" rx="3" fill="#fff" stroke="#c9d1da"/><text x="101" y="52" font-size="12" text-anchor="middle" fill="#566577">跳過</text><rect x="124" y="28" width="38" height="38" rx="3" fill="#fff" stroke="#c9d1da"/><text x="143" y="52" font-size="12" text-anchor="middle" fill="#566577">跳過</text><rect x="40" y="70" width="38" height="38" rx="3" fill="#fff" stroke="#c9d1da"/><text x="59" y="94" font-size="12" text-anchor="middle" fill="#566577">跳過</text><rect x="82" y="70" width="38" height="38" rx="3" fill="#e3f0ea" stroke="#0b7a5e"/><text x="101" y="94" font-size="12" text-anchor="middle" fill="#0b7a5e">真的</text><rect x="124" y="70" width="38" height="38" rx="3" fill="#fff" stroke="#c9d1da"/><text x="143" y="94" font-size="12" text-anchor="middle" fill="#566577">跳過</text><rect x="40" y="112" width="38" height="38" rx="3" fill="#fff" stroke="#c9d1da"/><text x="59" y="136" font-size="12" text-anchor="middle" fill="#566577">跳過</text><rect x="82" y="112" width="38" height="38" rx="3" fill="#fff" stroke="#c9d1da"/><text x="101" y="136" font-size="12" text-anchor="middle" fill="#566577">跳過</text><rect x="124" y="112" width="38" height="38" rx="3" fill="#fff" stroke="#c9d1da"/><text x="143" y="136" font-size="12" text-anchor="middle" fill="#566577">跳過</text><text x="360" y="16" font-size="14" fill="#15212e">opt：拿掉邊界檢查</text><rect x="360" y="28" width="38" height="38" rx="3" fill="#f3e3e1" stroke="#b3261e"/><text x="379" y="52" font-size="12" text-anchor="middle" fill="#b3261e">×0</text><rect x="402" y="28" width="38" height="38" rx="3" fill="#f3e3e1" stroke="#b3261e"/><text x="421" y="52" font-size="12" text-anchor="middle" fill="#b3261e">×0</text><rect x="444" y="28" width="38" height="38" rx="3" fill="#f3e3e1" stroke="#b3261e"/><text x="463" y="52" font-size="12" text-anchor="middle" fill="#b3261e">×0</text><rect x="360" y="70" width="38" height="38" rx="3" fill="#f3e3e1" stroke="#b3261e"/><text x="379" y="94" font-size="12" text-anchor="middle" fill="#b3261e">×0</text><rect x="402" y="70" width="38" height="38" rx="3" fill="#e3f0ea" stroke="#0b7a5e"/><text x="421" y="94" font-size="12" text-anchor="middle" fill="#0b7a5e">真的</text><rect x="444" y="70" width="38" height="38" rx="3" fill="#f3e3e1" stroke="#b3261e"/><text x="463" y="94" font-size="12" text-anchor="middle" fill="#b3261e">×0</text><rect x="360" y="112" width="38" height="38" rx="3" fill="#f3e3e1" stroke="#b3261e"/><text x="379" y="136" font-size="12" text-anchor="middle" fill="#b3261e">×0</text><rect x="402" y="112" width="38" height="38" rx="3" fill="#f3e3e1" stroke="#b3261e"/><text x="421" y="136" font-size="12" text-anchor="middle" fill="#b3261e">×0</text><rect x="444" y="112" width="38" height="38" rx="3" fill="#f3e3e1" stroke="#b3261e"/><text x="463" y="136" font-size="12" text-anchor="middle" fill="#b3261e">×0</text><text x="560" y="60" font-size="14" fill="#15212e">l4 的輸入只剩 1x1，補 0 之後變 3x3。</text><text x="560" y="86" font-size="14" fill="#15212e">naive 每個位置先問「在不在圖裡」，</text><text x="560" y="106" font-size="14" fill="#15212e">8 個直接跳過；opt 不問，9 個都乘。</text><text x="560" y="138" font-size="14" fill="#b3261e">記憶體存取 153,251 → 629,795（4.1 倍）</text></svg></div>
+  <p class="prose">所以 l4 每層從 1,460,133 拍變成 1,742,305 拍。修法很直接：空間 ≤ 2x2 時只算有效的位置，或 1x1 時直接當成全連接層。繳交版刻意保留這個負面結果，l4 的 4 個 3x3 conv 佔優化後總時間約 37%，是下一步最大的空間。
+  這也回答了檢核指南問的「通道數少優化空間就大嗎？」——在這裡決定攤提的是<b>空間大小</b>，不是通道數。</p>
+  <div class="tbl"><table class="num2 num3 num4"><thead><tr><th>naive → opt</th><th>沒有 cache</th><th>1 KiB</th><th>64 KiB</th></tr></thead><tbody><tr><td>3x3 卷積</td><td>2.58×</td><td>4.14×</td><td>4.00×</td></tr><tr><td>Residual add</td><td>1.11×</td><td>1.91×</td><td>1.29×</td></tr><tr><td>ResNet18 整個網路</td><td>1.46×</td><td>2.35×</td><td>2.47×</td></tr></tbody></table></div>
+  <p class="prose">沒有 cache 時 ResNet 的優化只剩 1.46×（MobileNet 有 2.41×）：補邊複製和 int32 累加平面在 l3、l4 產生大量額外存取，每次都等 9 拍，等記憶體的比例反而從 56% 升到 74%。</p>
+</section>
+
+<section class="wrap" id="tricks">
+  <h2>設計巧思</h2>
+  <ol class="errs">
+    <li><h3>一份 kernel 到處用</h3><p>端到端和 operator bench 呼叫的是同一個 C 函式，bench 的輸入是網路裡那一層真實的 activation。每個 kernel 都標 <code>noipa</code>，不讓編譯器對某個呼叫點特化，naive 和 opt 才能公平比較。</p></li>
+    <li><h3>獨立的 Python 參考模型 + 自我測試</h3><p>補上三方比對的盲點（同一份 C 一起錯）；checker 自己也要能抓到被故意改壞的權重，證明它不是永遠說 PASS。</p></li>
+    <li><h3>資料刻意不加 <code>const</code></h3><p>加了 <code>const</code> 會被放進指令記憶體，永遠 1 拍、不經過 data cache，cache 分析就變成假的。改放 <code>.data</code>，所有權重和 activation 都真的走 cache。</p></li>
+    <li><h3>模型大小由「驗證跑得完」決定</h3><p>不是先決定模型再看跑不跑得完，而是用最慢的情況（cache 關閉）倒推：全部 107 秒，相對 1,800 秒上限留了很大的餘裕。</p></li>
+    <li><h3>每一拍都歸帳</h3><p>cycles = 執行指令 + 4 + 分支沖掉 + load-use + 除法 + 等記憶體，72 個量測點每點都完全成立；每層的拆解來自自己寫的 perf model，它算出的總數必須等於 RTL，不然不收。</p></li>
+    <li><h3>build 時產生、執行時不讀檔</h3><p>模型存成 JSON，<code>gen_model.py</code> 在 build 時轉成 C header（SPEC REQ-9.3）。activation buffer 依存活時間分配，兩個網路都只要 3 個。</p></li>
+    <li><h3>把根因追到底</h3><p>同一份原始碼用 gcc 12 和 13 編，cycle 數差 16,384 × (L−1)。根因是暫存變數在 stack 上的順序，碰上記憶體模型「連續位址只要 1 拍」的規則；換 5 種 latency 全部對上，用 binary patch 換回順序也能重現。cycle 數是「ELF + 記憶體模型」的性質，不只是原始碼的性質。</p></li>
+  </ol>
+</section>
+
+<section class="wrap" id="rules">
+  <h2>有沒有亂改題目？</h2>
+  <div class="panel prose ok">
+    <p><b>結論：在老師允許的範圍內，改動都有寫清楚。</b>SPEC REQ-9.8 本身就說完整大小的 ResNet18（約 1,170 萬參數）放不進去，解析度和類別數由團隊決定。老師在課程討論串也確認：可以用 CIFAR-10 重新訓練再量化、golden 就是量化後模型的輸出、可以縮通道或層數，<b>但改了結構要寫清楚</b>。量化方式是訓練後量化（PTQ），符合 REQ-1.9 / 1.10。</p>
+  </div>
+  <div class="tbl"><table class=""><thead><tr><th></th><th>項目</th><th>怎麼處理</th></tr></thead><tbody><tr><td><span class="tag tag-ok">沒改</span></td><td>operator 的種類與存取型態</td><td>depthwise 3x3、pointwise 1x1、3x3 卷積、residual add、projection shortcut 全部保留</td></tr><tr><td><span class="tag tag-ok">沒改</span></td><td>ResNet18 的拓撲</td><td>stem + maxpool、4 個 stage × 2 個 BasicBlock、3 個 projection shortcut，一層不少</td></tr><tr><td><span class="tag tag-ok">沒改</span></td><td>RTL、grader 介面、輸出格式</td><td>M16 只動軟體；artifact 名稱、輸出目錄、perf JSON 格式照 SPEC</td></tr><tr><td><span class="tag tag-ch">縮</span></td><td>通道數（兩個網路）</td><td>ResNet18 64..512 → 16..128；MobileNetV2 同樣縮窄。SPEC REQ-9.8 允許、老師確認可縮通道</td></tr><tr><td><span class="tag tag-ch">縮</span></td><td>輸入解析度、類別數</td><td>224x224 ImageNet → 32x32 CIFAR-10。SPEC 明說由團隊決定；老師確認可重新訓練</td></tr><tr><td><span class="tag tag-ch">縮</span></td><td>MobileNetV2 的 block 數</td><td>17 個 → 6 個。老師確認可縮層數</td></tr><tr><td><span class="tag tag-no">改結構</span></td><td>MobileNetV2 expansion t、結尾</td><td>t = 6 → 3；拿掉最後到 1280 通道的 1x1；ReLU6 → ReLU。已寫進 quantization_report</td></tr><tr><td><span class="tag tag-no">改結構</span></td><td>ResNet18 的 stem</td><td>7x7/2 → 3x3/2（32x32 的輸入用 7x7 太粗）。已寫進 quantization_report</td></tr><tr><td><span class="tag tag-ok">等價</span></td><td>BatchNorm</td><td>折進前一層 conv，推論時數學上相同</td></tr></tbody></table></div>
+  <p class="prose">ResNet18 只縮寬度，拓撲完整保留；MobileNetV2 改得比較多（block 數、expansion、結尾）。守住的是決定存取型態的部分：depthwise 只碰 3x3 鄰居、pointwise 掃過所有通道、residual add 讀一次就丟。所以 cache 和 cycle 的分析結論仍然代表這類網路；但絕對的 cycle 數不能拿去推論原版大小的效能。</p>
+  <p class="prose">為什麼不直接用 M4 那個模型？M4 是 ImageNet 預訓練、原版寬度的 MobileNetV2，權重放不進 1 MiB，在 Python ISA 模擬器上也跑不完（原版 ResNet18 在 32x32 都還要約 4.4 億條指令，grader 上限 5,000 萬條）。</p>
+</section>
+
+<section class="wrap" id="limits">
+  <h2>還沒做完的</h2>
+  <ol class="errs">
+    <li><span class="sev sev-m">可重現性</span><h3>buffer 分配曾經不固定</h3><p>產生 header 時用了 Python 的 <code>set()</code>，residual add 的兩個輸入誰先釋放會隨 hash 種子改變，activation 位址就不同。正確性不受影響，但 cycle 數會差幾百拍。已改成固定順序（修正在實驗 repo），這頁的 perf 數字是修正前量的，套用後需要重跑一次。</p></li>
+    <li><span class="sev sev-l">只有預測</span><h3>residual add 的 padding</h3><p>在 buffer 之間加 64 B 間隔，perf model 預測 MobileNet 的 add 層快 3.1 倍；但 ResNet18 opt 在 1 KiB 反而慢 1.2%（位移後換別層和權重撞組）。還沒上 RTL，預設不開。</p></li>
+    <li><span class="sev sev-l">沒量</span><h3>隨機權重和訓練後權重的 cycle 差多少</h3><p>知道會不同（clamp 分支），所有數字也都在訓練後模型上量；但沒有把兩者並排量出差距。</p></li>
+  </ol>
+</section>
+
+<footer class="wrap">資料來源：課程 repo 的 <code>perf/*.json</code>、<code>perf/M16_ANALYSIS_TABLES.md</code>、<code>verification/self_tests/results/m16_*.md</code>、兩份 <code>quantization_report.md</code>。只放結果，不放程式碼。</footer>
+</body>
+</html>
