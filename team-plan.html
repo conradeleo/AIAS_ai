@@ -1,0 +1,133 @@
+<!DOCTYPE html>
+<html lang="zh-Hant">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>團隊專案怎麼做：perf model × branch prediction × 開源核心</title>
+<meta name="description" content="從 Item 12 的案例出發，說明團隊如何把 perf model、branch prediction 與開源核心比較串成一個專案。">
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link href="https://fonts.googleapis.com/css2?family=IBM+Plex+Mono:wght@400;500&family=IBM+Plex+Sans+Condensed:wght@500;600;700&family=IBM+Plex+Sans:wght@400;500;600&display=swap" rel="stylesheet">
+<style>
+:root { --paper:#e9edf1; --grid:#d8dee5; --panel:#fff; --ink:#15212e; --muted:#566577; --trace:#2350c8;
+  --pass:#0b7a5e; --fail:#b3261e; --block:#9a6a00; --hold:#6b4fbb; --rule:#c9d1da;
+  --cond:"IBM Plex Sans Condensed","Arial Narrow",sans-serif; --sans:"IBM Plex Sans","PingFang TC","Noto Sans TC",system-ui,sans-serif;
+  --mono:"IBM Plex Mono",ui-monospace,monospace; }
+* { box-sizing:border-box; }
+body { margin:0; color:var(--ink); font:17px/1.65 var(--sans); background-color:var(--paper);
+  background-image:linear-gradient(var(--grid) 1px,transparent 1px),linear-gradient(90deg,var(--grid) 1px,transparent 1px);
+  background-size:24px 24px; }
+a { color:var(--trace); }
+.wrap { max-width:1120px; margin:0 auto; padding:0 24px; }
+.prose { max-width:70ch; }
+nav.top { padding-top:24px; font-size:15px; }
+header.hero { padding-top:40px; padding-bottom:12px; }
+.hero h1 { font:700 clamp(34px,5.2vw,60px)/1.05 var(--cond); margin:0 0 18px; max-width:20ch; }
+.hero p.lede { font-size:19px; color:var(--muted); margin:0; max-width:62ch; }
+section { padding-top:48px; }
+h2 { font:600 30px/1.15 var(--cond); margin:0 0 12px; }
+h3 { font:600 19px/1.3 var(--sans); margin:0 0 6px; }
+.panel { background:var(--panel); border:1px solid var(--rule); border-radius:6px; padding:18px 20px; margin:16px 0; }
+.qa dt { font-weight:600; margin-top:14px; }
+.qa dd { margin:4px 0 0; }
+.tbl { overflow-x:auto; margin:14px 0; }
+table { border-collapse:collapse; background:var(--panel); border:1px solid var(--rule); min-width:640px; width:100%; font-size:15px; }
+th,td { text-align:left; padding:8px 12px; border-bottom:1px solid var(--rule); vertical-align:top; }
+th { font:600 14px var(--sans); color:var(--muted); background:#f5f7f9; }
+table.num2 td:nth-child(2), table.num3 td:nth-child(3) { font-family:var(--mono); white-space:nowrap; text-align:right; }
+.scope { background:var(--panel); border:1px solid var(--rule); border-radius:6px; padding:14px; overflow-x:auto; margin:14px 0; }
+.scope svg { display:block; min-width:900px; width:100%; height:auto; }
+.caption { font-size:14px; color:var(--muted); }
+ol.errs { list-style:none; padding:0; margin:0; counter-reset:e; }
+ol.errs li { background:var(--panel); border:1px solid var(--rule); border-radius:6px; padding:14px 18px 6px; margin:12px 0; position:relative; }
+ol.errs li h3::before { counter-increment:e; content:counter(e) ". "; color:var(--muted); }
+ol.errs p { margin:4px 0 10px; }
+p.fix { color:#24394f; }
+.sev { float:right; font:600 13px var(--sans); padding:1px 10px; border-radius:10px; }
+.sev-h { background:#f3e3e1; color:var(--fail); } .sev-m { background:#f6ecd6; color:var(--block); } .sev-l { background:#e3f0ea; color:var(--pass); }
+code { font-family:var(--mono); font-size:0.92em; }
+.key { border-left:4px solid var(--trace); }
+footer { padding:48px 0 64px; color:var(--muted); font-size:14px; }
+
+.cards { display:grid; grid-template-columns:repeat(auto-fit,minmax(250px,1fr)); gap:14px; margin:16px 0; }
+.card { background:var(--panel); border:1px solid var(--rule); border-radius:6px; padding:14px 16px; }
+.card .k { font:600 13px var(--sans); color:var(--muted); }
+.card .v { font:600 26px/1.2 var(--cond); margin:4px 0; }
+.st { font:600 12px var(--sans); padding:1px 9px; border-radius:10px; white-space:nowrap; }
+.st-done { background:#e3f0ea; color:var(--pass); } .st-wip { background:#f6ecd6; color:var(--block); } .st-todo { background:#eef1f4; color:var(--muted); }
+td:first-child { white-space:nowrap; }
+ol.rules { padding-left:22px; } ol.rules li { margin:8px 0; }
+</style>
+</head>
+<body>
+<nav class="wrap top"><a href="index.html">← 回到 RISC-V AI Engineering Platform</a> · <a href="item12.html">Item 12 檢查</a></nav>
+<header class="wrap hero">
+  <h1>團隊專案怎麼做：perf model × branch prediction × 開源核心</h1>
+  <p class="lede">三個選做項目各自做完了，但還沒接起來。這頁從 Item 12 的一個案例出發：表面上 Own 的 cycle 比 Rocket 少，拆開來看才知道為什麼、代價是什麼。再把同一套做法變成團隊的執行流程、報告規則和工作清單。只放結果，不放程式碼。</p>
+</header>
+
+<section class="wrap" id="case">
+  <h2>起點：一個看起來贏、其實不一定贏的比較</h2>
+  <div class="cards"><div class="card"><div class="k">表面</div><div class="v">Own 比 Rocket 少 26% cycles</div><p>GEMM 32³：Own 305,579、Rocket 413,330。很容易寫成「我們的 5-stage 比 Berkeley 的 5-stage 好」。</p></div><div class="card"><div class="k">拆開 cycle</div><div class="v">差在乘法器</div><p>Rocket 每個相依 MUL 約 6.35 cycles、Own 1 cycle，GEMM 32³ 有 32,768 個 MUL，光這項約 17.5 萬 cycles。Own 自己也有 65,534 cycles 花在分支 flush。</p></div><div class="card"><div class="k">加上時脈</div><div class="v">不一定比較快</div><p>整顆 Own 合成到 Nangate45 做 STA：有 1-cycle MUL 時最長路徑 1.885 ns，拿掉後 1.399 ns。只要 Rocket 的週期短於 1.39 ns，Own 實際上就比較慢。</p></div></div>
+  <p class="prose">這個案例抓到三個問題，正好對應三個選做項目該做的事：<b>只看 cycle 會誤判</b>（要加 PPA），<b>差距要拆開才知道原因</b>（要用 perf model），<b>改動要做出來才算數</b>（要實作在 RTL 並回頭驗證）。詳細數據在 <a href="item12.html">Item 12 檢查頁</a>。</p>
+</section>
+
+<section class="wrap" id="loop">
+  <h2>執行流程：一個會回到起點的循環</h2>
+  <p class="prose">perf model 是三個項目共用的量尺。開源核心提供「業界做得到多少」的標準答案，model 負責拆解與預測，branch predictor 是第一個照著預測做進 RTL 的改動。</p>
+  <div class="scope"><svg viewBox="0 0 1000 250" role="img" aria-label="Five-step loop: measure, calibrate, predict, implement, verify">
+<defs><marker id="ar" viewBox="0 0 10 10" refX="8" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse"><path d="M2 1L8 5L2 9" fill="none" stroke="#566577" stroke-width="1.6"/></marker></defs>
+<g font-family="IBM Plex Sans, PingFang TC, Noto Sans TC, sans-serif">
+<g><rect x="10" y="40" width="170" height="96" rx="6" fill="#e4ecfb" stroke="#2350c8"/><text x="95" y="72" text-anchor="middle" font-size="17" font-weight="600" fill="#15212e">① 量測</text><text x="95" y="98" text-anchor="middle" font-size="13" fill="#24394f">Item 12：三顆核心</text><text x="95" y="118" text-anchor="middle" font-size="13" fill="#24394f">同一份 kernel.o</text></g>
+<g><rect x="210" y="40" width="170" height="96" rx="6" fill="#fff" stroke="#566577"/><text x="295" y="72" text-anchor="middle" font-size="17" font-weight="600" fill="#15212e">② 拆解與校正</text><text x="295" y="98" text-anchor="middle" font-size="13" fill="#24394f">perf model 開關</text><text x="295" y="118" text-anchor="middle" font-size="13" fill="#24394f">重建開源核心 cycle</text></g>
+<g><rect x="410" y="40" width="170" height="96" rx="6" fill="#fff" stroke="#566577"/><text x="495" y="72" text-anchor="middle" font-size="17" font-weight="600" fill="#15212e">③ 預測與 PPA</text><text x="495" y="98" text-anchor="middle" font-size="13" fill="#24394f">model 掃參數</text><text x="495" y="118" text-anchor="middle" font-size="13" fill="#24394f">STA 估時脈代價</text></g>
+<g><rect x="610" y="40" width="170" height="96" rx="6" fill="#efe9fa" stroke="#6b4fbb"/><text x="695" y="72" text-anchor="middle" font-size="17" font-weight="600" fill="#15212e">④ 實作</text><text x="695" y="98" text-anchor="middle" font-size="13" fill="#24394f">Item 14：RTL</text><text x="695" y="118" text-anchor="middle" font-size="13" fill="#24394f">bp_config.json</text></g>
+<g><rect x="810" y="40" width="180" height="96" rx="6" fill="#e3f0ea" stroke="#0b7a5e"/><text x="900" y="72" text-anchor="middle" font-size="17" font-weight="600" fill="#15212e">⑤ 驗收</text><text x="900" y="98" text-anchor="middle" font-size="13" fill="#24394f">RTL = model</text><text x="900" y="118" text-anchor="middle" font-size="13" fill="#24394f">再和開源核心比</text></g>
+<line x1="182" y1="88" x2="206" y2="88" stroke="#566577" stroke-width="1.6" marker-end="url(#ar)"/>
+<line x1="382" y1="88" x2="406" y2="88" stroke="#566577" stroke-width="1.6" marker-end="url(#ar)"/>
+<line x1="582" y1="88" x2="606" y2="88" stroke="#566577" stroke-width="1.6" marker-end="url(#ar)"/>
+<line x1="782" y1="88" x2="806" y2="88" stroke="#566577" stroke-width="1.6" marker-end="url(#ar)"/>
+<path d="M900 138 L900 190 L95 190 L95 140" fill="none" stroke="#566577" stroke-width="1.6" stroke-dasharray="5 4" marker-end="url(#ar)"/>
+<text x="497" y="214" text-anchor="middle" font-size="14" fill="#566577">還解釋不了的差距 → 下一輪（例如 CVA6 前端的 bubble 重疊）</text>
+</g></svg></div>
+  <div class="tbl"><table class=""><thead><tr><th>步驟</th><th>做什麼</th><th>工具與檔案</th><th>驗收標準</th><th>現況</th></tr></thead><tbody><tr><td>① 量測</td><td>同一份 kernel.o 跑三顆核心，量測區間對齊（第一條 kernel 指令到 ret）</td><td><code>optional/vs_opensource/</code>：<code>run.py</code>、<code>results.csv</code>、<code>diagnostics.json</code></td><td>版本釘 commit hash；三邊記憶體延遲、cache 寫入策略寫進 report；微基準先暖機</td><td><span class="st st-wip">進行中</span></td></tr><tr><td>② 拆解與校正</td><td>把 Own 的 cycle 拆成 retired、分支 flush、MUL stall、mem stall；再開 model 的開關重建開源核心</td><td><code>optional/perf_model/</code>：<code>--bp</code>、<code>--write</code>/<code>--alloc</code>、<code>--mul-cycles</code>、<code>--profile-region</code></td><td>每顆開源核心有一列重建值與誤差；重建不了的寫成上下界並說明原因</td><td><span class="st st-wip">進行中</span></td></tr><tr><td>③ 預測與 PPA</td><td>model 掃設計空間，挑出省最多 cycle 的改動；同時估它對時脈和面積的代價</td><td><code>explore.py</code>、<code>results/DESIGN_SPACE.md</code>；Nangate45 合成 + OpenSTA</td><td>每個候選改動同時有「省多少 cycle」和「最長路徑變多少」兩個數字</td><td><span class="st st-wip">進行中</span></td></tr><tr><td>④ 實作</td><td>把選中的改動做進 RTL，用設定檔切換，預設維持 baseline</td><td><code>rtl/bp_config.json</code>（<code>nt</code> / <code>btfn</code> / <code>cva6</code>）</td><td>host-golden 三方比對仍然通過；riscv-tests 全過</td><td><span class="st st-done">完成</span></td></tr><tr><td>⑤ 驗收</td><td>RTL 與 model 逐 counter 一致；再拿新設定的 Own 和開源核心比，差距縮小多少、剩下什麼</td><td><code>validate_vs_rtl.py</code>（bp suite 490 / 490、m12 suite 828 / 828）</td><td>Own 新設定 vs CVA6 / Rocket 的表；剩下的差距有下一輪的假設</td><td><span class="st st-wip">進行中</span></td></tr></tbody></table></div>
+</section>
+
+<section class="wrap" id="gemm">
+  <h2>用 GEMM 32³ 走一次</h2>
+  <p class="prose">seed 2，16 KiB / 64 B / 4-way cache，記憶體延遲 10，量測區段為 <code>gemm</code> 函式。</p>
+  <div class="tbl"><table class="num2"><thead><tr><th>來源與設定</th><th>cycles</th><th>說明</th></tr></thead><tbody><tr><td>Own RTL，<code>nt</code></td><td>305,579</td><td>Item 12 report</td></tr><tr><td>perf model，<code>nt</code></td><td>305,582</td><td>和 RTL 差 3 cycles（量測區間邊界）</td></tr><tr><td>perf model，<code>cva6</code> 模式（RTL 也有）</td><td>273,907</td><td>只換分支預測：省 31,675 cycles</td></tr><tr><td>perf model，<code>bht</code>（IF 有 BTB，model only）</td><td>242,168</td><td>前端不產生 bubble 的理想情況</td></tr><tr><td>CVA6 實測</td><td>277,570</td><td>Own 換成 <code>cva6</code> 模式後已經比它少 1.3%</td></tr><tr><td>Rocket 實測</td><td>413,330</td><td>model <code>bht</code> + 每個 MUL 多 5.35 → 417,476（+1.0%）</td></tr></tbody></table></div>
+  <div class="panel prose key">
+    <p><b>這一輪學到的：</b>Own 換成 RTL 已經有的 <code>cva6</code> 模式後，cycle 就比 CVA6 少 1.3%，分支預測是 Own 輸 CVA6 的主因。但 CVA6 每個相依 MUL 比 Own 慢約 1.25 cycles，把這項加上去會變成約 31.5 萬，反而比 CVA6 多 13%。</p>
+    <p><b>下一輪要驗證的假設：</b>CVA6 前後端之間有指令佇列，taken branch 的 bubble 會和 MUL stall 重疊，不會相加。這種重疊用公式算不出來，要在 model 加 <code>--fetch-queue</code>，或拿 CVA6 的 trace 對照。這就是循環回到 ② 的例子。</p>
+  </div>
+</section>
+
+<section class="wrap" id="rules">
+  <h2>報告規則：每個「誰比較快」都要附的東西</h2>
+  <div class="panel prose"><ol class="rules"><li>比的是同一串指令：同一份 <code>kernel.o</code>，指令數三邊相同，否則 cycle 不能比。</li><li>版本、記憶體延遲、cache 大小與寫入策略都寫進表頭；開源核心的版本用 commit hash，不用 <code>main</code>。</li><li>微基準用斜率法（N 與 2N 相減）或先暖機，避免冷 I-cache miss 混進每個操作的成本。</li><li>每個「A 比 B 快」都附一張 cycle 拆解表，至少分出分支、乘除法、記憶體三類。</li><li>拆解用 cycle-level model 做，不用加法：CVA6 的例子裡，分支 bubble 和 MUL stall 會重疊，直接相加會高估 13%。</li><li>cycle 和時脈一起報：任何讓 cycle 變少的改動，都附上 STA 的最長路徑變化。</li><li>重建不了的就寫上下界和下一輪要驗證的假設，不寫成「仍有可能」。</li></ol></div>
+</section>
+
+<section class="wrap" id="todo">
+  <h2>工作清單</h2>
+  <div class="tbl"><table class=""><thead><tr><th>項目</th><th>工作</th><th>狀態</th><th>備註</th></tr></thead><tbody><tr><td>perf model</td><td><code>--mul-cycles N</code>：MUL 像 DIV 一樣卡在 EX（model only，預設 0）</td><td><span class="st st-wip">進行中</span></td><td>已在 AIAS2026 分支，要 merge 回 team repo</td></tr><tr><td>perf model</td><td><code>--profile-region SYM</code>：只算某個函式，對齊 Item 12 的量測區間</td><td><span class="st st-wip">進行中</span></td><td>同上</td></tr><tr><td>perf model</td><td><code>--fetch-queue N</code>：前端先抓指令放進佇列，後端 stall 時前端繼續跑</td><td><span class="st st-todo">待做</span></td><td>驗證 CVA6 的 bubble 重疊假設</td></tr><tr><td>Item 12</td><td>report 加 cycle 拆解表與 model 重建列；CVA6 版本釘 commit hash</td><td><span class="st st-todo">待做</span></td><td>對應 12.3 root cause</td></tr><tr><td>Item 12</td><td>取得 CVA6 的 RVFI trace 或跑 Thales cva6-perf-model，分出 MUL 與分支各佔多少</td><td><span class="st st-todo">待做</span></td><td>決定上下界哪一端對</td></tr><tr><td>Item 14</td><td>report 加一欄「Own <code>cva6</code> 模式 vs 真的 CVA6」</td><td><span class="st st-todo">待做</span></td><td>同一份 kernel.o</td></tr><tr><td>Item 14</td><td><code>nt</code> 與 <code>cva6</code> 兩版 RTL 各做一次 STA，看 ID 階段查 BHT 是否變成新的最長路徑</td><td><span class="st st-todo">待做</span></td><td>補 report 寫的「沒有時序數據」限制</td></tr><tr><td>Rocket</td><td>用 model <code>bht</code> + <code>--mul-cycles 5</code> 重建 8 個 workload，不只 GEMM 32³</td><td><span class="st st-todo">待做</span></td><td>看 +1% 是否在其他 workload 也成立</td></tr></tbody></table></div>
+  <h3 style="margin-top:20px">建議順序</h3>
+  <div class="tbl"><table class=""><thead><tr><th>順序</th><th>做什麼</th><th>為什麼先做</th></tr></thead><tbody><tr><td>第 1 步</td><td>merge model 選項（<code>--mul-cycles</code>、<code>--profile-region</code>），重跑 <code>validate_vs_rtl.py</code> 確認預設結果不變</td><td>後面每一步都要用</td></tr><tr><td>第 2 步</td><td>8 個 workload 都做拆解表與 Rocket / CVA6 重建</td><td>完成 ② 的驗收標準</td></tr><tr><td>第 3 步</td><td>加 <code>--fetch-queue</code>，或用 CVA6 trace，決定 CVA6 的上下界</td><td>解掉目前唯一說不清楚的差距</td></tr><tr><td>第 4 步</td><td><code>nt</code> / <code>cva6</code> 兩版 RTL 的 STA，與 cycle 一起放進 Item 14 report</td><td>完成 ③ 的 PPA 部分</td></tr><tr><td>第 5 步</td><td>更新 Item 12、Item 14 report 與本網站</td><td>完成 ⑤</td></tr></tbody></table></div>
+</section>
+
+<section class="wrap" id="grading">
+  <h2>對應的評分項目</h2>
+  <div class="tbl"><table class=""><thead><tr><th>步驟</th><th>證據</th><th>對應項目</th></tr></thead><tbody><tr><td>② 拆解與校正</td><td>model 重建開源核心的 cycle，附誤差或上下界</td><td>11.3 相關性、12.3 root cause</td></tr><tr><td>③ 預測</td><td>實作前 model 先算出 <code>cva6</code> 模式省多少</td><td>14.4 cycle improvement 的依據</td></tr><tr><td>④ 實作</td><td>RTL <code>cva6</code> 模式，bp suite 490 / 490 與 model 一致</td><td>14.1、14.2</td></tr><tr><td>⑤ 驗收</td><td>Own 新設定 vs 開源核心，差距剩多少、剩下的是什麼</td><td>12.2、12.3、14.3</td></tr></tbody></table></div>
+</section>
+
+<section class="wrap" id="limits">
+  <h2>限制</h2>
+  <div class="panel prose"><ul>
+    <li>開源核心只有 commit trace，看不到內部 stall 原因，所以「重建」只能證明參數組合說得通，不能證明是唯一解。</li>
+    <li>GEMM 只有迴圈分支，BHT 幫不上；MobileNet depthwise、ResNet18 3×3 conv 的分支和資料有關，要一起跑才看得出 BHT 的效果。</li>
+    <li>STA 只做到合成（Nangate45、typical、無繞線、cache 陣列用暫存器），比例比絕對值可靠。</li>
+  </ul></div>
+</section>
+<footer class="wrap">Generated by <code>scripts/build_team_plan.py</code> in the course repo. Results only.</footer>
+</body>
+</html>
