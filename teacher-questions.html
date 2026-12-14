@@ -52,51 +52,262 @@ main.doc h2 { margin-top:44px; padding-top:12px; border-top:1px solid var(--rule
 main.doc blockquote { margin:12px 0; padding:12px 16px; background:var(--panel); border-left:4px solid var(--block); border-radius:0 6px 6px 0; color:#24394f; }
 main.doc li { margin:4px 0; }
 main.doc table { min-width:0; }
+main.doc pre { background:var(--panel); border:1px solid var(--rule); border-radius:6px; padding:12px 16px; overflow-x:auto; font-size:14px; line-height:1.5; }
 </style>
 </head>
 <body>
 <nav class="wrap top"><a href="index.html">← 回到 RISC-V AI Engineering Platform</a> · <a href="item12.html">Item 12 檢查</a> · <a href="team-plan.html">團隊專案執行方式</a></nav>
 <main class="wrap doc"><h1>老師質疑的原文、來源與說明</h1>
-<p>每一項先原樣複製網頁上的句子並標出位置，再列來源（是什麼、哪一段、支持什麼），最後是詳細說明與判定。判定分三種：有來源支持、推算或推測（標出假設）、已更正。引用的原文是老師看到的版本；判定為「要更正」的句子已在 12/14 改正。相關頁面：<a href="item12.html">Item 12 檢查頁</a>、<a href="item12.html#method">方法說明</a>、<a href="item12.html#numbers">每個數字從哪來</a>、<a href="team-plan.html">團隊專案頁</a>。</p>
+<p>第 0 節先說明為什麼可以和開源核心直接比；之後每一項先原樣複製網頁上的句子並標出位置，再列來源（是什麼、哪一段、支持什麼），最後是詳細說明與判定。判定分三種：有來源支持、推算或推測（標出假設）、已更正。引用的原文是老師看到的版本；判定為「要更正」的句子已在 12/14 改正。相關頁面：<a href="item12.html">Item 12 檢查頁</a>、<a href="item12.html#method">方法說明</a>、<a href="item12.html#numbers">每個數字從哪來</a>、<a href="team-plan.html">團隊專案頁</a>。</p>
+<h2>0. 比較的前提：為什麼 Rocket、CVA6 的數字可以和 Own 直接比</h2>
+<p><strong>直接比的是「同一個程式在三顆核心上用了幾個 cycle」，不是誰的晶片比較快。</strong> 這件事成立，是因為 Item 12 的工具做了下面五件事：</p>
+<ol>
+<li><strong>同一份程式</strong>：GEMM 用同一個 <code>kernel.o</code>，微基準用同一份組合語言 <code>kernel.S</code>，只換開機程式與 linker script。出處：<code>optional/vs_opensource/prepare_kernel.py</code>、<code>rocket/tools/prepare_microbench.py</code>。</li>
+<li><strong>同一個量測區間</strong>：三顆核心的 RTL 模擬都輸出「每條指令在哪個 cycle 完成（retire）」的紀錄。工具從紀錄裡找 kernel 的第一條指令完成的 cycle，與 <code>ret</code> 完成的 cycle，相減加 1 就是 cycles。出處：<code>rocket/tools/rocket_trace.py</code> 的 <code>measure()</code>，<code>total = cycle − first + 1</code>。</li>
+<li><strong>同樣的指令數</strong>：每一列都檢查三邊完成的指令數相同，例如 GEMM 32³ 都是 236,717 條。</li>
+<li><strong>結果正確</strong>：每一列都要和主機算的正確答案（host golden）一致才收錄。</li>
+<li><strong>能對齊的設定先對齊</strong>：D-cache 三邊都是 16 KiB / 64 B / 4-way；CVA6 設成單發射、單提交。</li>
+</ol>
+<p><strong>沒對齊、比的時候要記得的差異</strong>：記憶體延遲（Own 固定 L = 10，另外兩顆用各自模擬環境的預設）、指令記憶體（Own 是一拍讀完的 scratchpad，另外兩顆有真的 I-cache）、資料位址（linker script 不同）、CVA6 的 cache 是寫穿（第 10 項）。所以結論只能說「在這個程式、這些設定下用了幾個 cycle」。</p>
 <h2>1. Rocket 每個 MUL 約 6.35 cycles</h2>
 <blockquote>
-<p>「主因是乘法器：Rocket 每個 MUL 約 6.35 cycles（Own 1 cycle），GEMM32 有 32,768 個 MUL，光這項就約 17.5 萬 cycles。」 ——Item 12 檢查頁，〈先回答三個問題〉第三題</p>
+<p>「主因是乘法器：Rocket 每個 MUL 約 6.35 cycles（Own 1 cycle），GEMM32 有 32,768 個 MUL，光這項就約 17.5 萬 cycles。」
+——Item 12 檢查頁，〈先回答三個問題〉第三題</p>
 </blockquote>
-<p><strong>判定</strong>：推算，有原始碼與量測兩方面支持。</p>
-<p><strong>來源</strong></p>
+<p><strong>判定</strong>：推算，有量測與 Rocket 原始碼兩方面支持。</p>
+<h3>1.1 微基準程式長什麼樣子</h3>
+<p>出處：<code>rocket/tools/prepare_microbench.py</code>。它直接寫出一段沒有迴圈的組合語言：</p>
+<pre><code>bench:
+  li   t0, 7          # t0 = 7
+  li   t1, 3          # t1 = 3
+  mul  t0, t0, t1     # 這一行重複 N 次（N = 32 或 128）
+  ...                 # 每一個 MUL 都要用上一個 MUL 的結果 → 「相依」
+  la   t6, result     # 組譯成 auipc + addi 兩條
+  sw   t0, 0(t6)      # 把結果存起來給 golden 比對
+  ret
+</code></pre>
 <ul>
-<li><strong>Item 12 的 <code>results.csv</code>，<code>micro,mul_dep_32</code>、<code>mul_dep_128</code>、<code>mul_ind_*</code> 四列</strong>：隊上用 Verilator 跑 Rocket v1.6 <code>DefaultRV32Config</code> 得到的 cycle 數。Rocket 32 個 MUL 用 298 cycles、128 個用 908 cycles，相依與不相依完全相同。這提供「每個 MUL 花幾個 cycle」的量測值，以及「前後 MUL 不能重疊」的證據。</li>
-<li><strong><a href="https://github.com/chipsalliance/rocket-chip/blob/v1.6/src/main/scala/system/Configs.scala">rocket-chip v1.6 <code>system/Configs.scala</code></a></strong>：<code>DefaultRV32Config = WithRV32 ++ DefaultConfig</code>，說明我們比的 Rocket 用哪一組設定。</li>
-<li><strong><a href="https://github.com/chipsalliance/rocket-chip/blob/v1.6/src/main/scala/subsystem/Configs.scala">rocket-chip v1.6 <code>subsystem/Configs.scala</code></a></strong> 的 <code>WithRV32</code>：把乘法器設成 <code>MulDivParams(mulUnroll = 8)</code>，early-out 維持預設的 false。說明乘法器每個 cycle 算 8 bits。</li>
-<li><strong><a href="https://github.com/chipsalliance/rocket-chip/blob/v1.6/src/main/scala/rocket/Multiplier.scala">rocket-chip v1.6 <code>rocket/Multiplier.scala</code></a></strong> 的 <code>MulDiv</code>：收到請求後進 <code>s_mul</code>，每 cycle 算 <code>mulUnroll</code> bits，32 ÷ 8 = 4 次後進 <code>s_done_mul</code> 送出結果；<code>io.req.ready</code> 只在 <code>s_ready</code> 時為真。說明結構上每個 MUL 約 1 + 4 + 1 = 6 cycles，而且一次只能做一個。</li>
-<li><strong>Own 編譯出的 <code>gemm</code> 反組譯</strong>：內迴圈 <code>lw lw addi addi mul add bne</code>，每次 1 個 MUL，GEMM 32³ 共 32³ = 32,768 次。</li>
+<li><strong>相依版（<code>mul_dep_N</code>）</strong>：每個 <code>mul t0, t0, t1</code> 都要等上一個的 <code>t0</code>。</li>
+<li><strong>不相依版（<code>mul_ind_N</code>）</strong>：改成 <code>mul t2/t3/t4/t5, t0, t1</code> 輪流寫四個暫存器，彼此不用等。</li>
+<li><strong>指令數</strong>：2（li）+ N（mul）+ 2（la）+ 1（sw）+ 1（ret）= N + 6。N = 32 時 38 條、N = 128 時 134 條，和 <code>results.csv</code> 的指令數欄一致。</li>
 </ul>
-<p><strong>詳細說明</strong></p>
+<h3>1.2 298 與 908 怎麼量出來</h3>
+<p>出處：<code>results.csv</code> 的 <code>micro,mul_dep_32,Rocket,298,38</code> 與 <code>micro,mul_dep_128,Rocket,908,134</code>；量法在 <code>rocket/tools/rocket_trace.py</code>。</p>
 <ol>
-<li><strong>6.35 怎麼算</strong>：(908 − 298) ÷ (128 − 32) = 610 ÷ 96 = 6.354。兩個微基準只差 96 個 MUL，相減消掉啟動、第一次抓指令、存結果這些固定成本。</li>
-<li><strong>17.5 萬怎麼算</strong>：原文的「這項」是指「比 Own 多花的」，即 (6.35 − 1) × 32,768 = 175,309 cycles，不是 6.35 × 32,768。報告時要講清楚，原文可以改寫成「多花約 17.5 萬」。</li>
-<li><strong>為什麼合理</strong>：量測（6.35）與原始碼推得的結構值（約 6）一致；相依＝不相依也和「一次只算一個」一致；拿這個參數去重建沒調過的 GEMM 32³，誤差 +1.0%（第 6 項）。</li>
-<li><strong>限制</strong>：微基準是不重複的直線程式，多 96 個 MUL 就多 384 bytes、約 6 條冷的 I-cache line。6.35 比結構值多出的約 0.35 推測是抓指令的成本，還沒用波形分開。要確認可以在 Rocket 的 VCD 量 <code>MulDiv</code> 的 <code>io.req.fire</code> 到 <code>io.resp.valid</code>。</li>
+<li>用 Verilator 模擬 Rocket v1.6 <code>DefaultRV32Config</code> 的 RTL，跑上面這個程式。</li>
+<li>Rocket 的模擬每完成一條指令就印一行 <code>C0: &lt;cycle&gt; [1] pc=[...] inst=[...]</code>。</li>
+<li>工具找到 <code>bench</code> 第一條指令（<code>li t0, 7</code>）完成的 cycle，記為 first；再找到 <code>ret</code>（機器碼 <code>0x00008067</code>）完成的 cycle，記為 last。</li>
+<li>cycles = last − first + 1。32 個 MUL 得 298，128 個 MUL 得 908。相依與不相依都一樣。</li>
+<li>Own 與 CVA6 用同樣方法量：Own 是 64 / 160，CVA6 是 80 / 296（不相依 79 / 295）。</li>
 </ol>
+<h3>1.3 每個公式與它的意義</h3>
+<table>
+<thead>
+<tr>
+<th>公式</th>
+<th>算出來</th>
+<th>意義</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td>(908 − 298) ÷ (128 − 32)</td>
+<td>610 ÷ 96 = 6.35</td>
+<td><strong>斜率法</strong>。兩個程式只差 96 個 MUL，其餘指令完全相同；相減後，開頭兩個 <code>li</code>、結尾的 <code>la</code>/<code>sw</code>/<code>ret</code>、第一次抓指令等固定成本會消掉，剩下的就是「每多一個 MUL 多花幾個 cycle」</td>
+</tr>
+<tr>
+<td>(160 − 64) ÷ 96</td>
+<td>1.0</td>
+<td>同樣算法，Own 每個 MUL 1 cycle，和 RTL 設計（EX 一拍做完 MUL）一致，可以拿來檢查方法本身</td>
+</tr>
+<tr>
+<td>(296 − 80) ÷ 96</td>
+<td>2.25</td>
+<td>同樣算法，CVA6</td>
+</tr>
+<tr>
+<td>6.35 − 1</td>
+<td>5.35</td>
+<td>Rocket 每個 MUL 比 Own 多花的 cycle</td>
+</tr>
+<tr>
+<td>5.35 × 32,768</td>
+<td>175,309（約 17.5 萬）</td>
+<td>GEMM 32³ 有 32³ = 32,768 個 MUL，Rocket 因乘法器比 Own 多花的總 cycle。網頁原文「這項約 17.5 萬」指的是這個「多花的」</td>
+</tr>
+</tbody>
+</table>
+<h3>1.4 用 Rocket 原始碼檢查 6.35 合不合理</h3>
+<ul>
+<li><a href="https://github.com/chipsalliance/rocket-chip/blob/v1.6/src/main/scala/system/Configs.scala"><code>system/Configs.scala</code></a>：<code>DefaultRV32Config = WithRV32 ++ DefaultConfig</code>。</li>
+<li><a href="https://github.com/chipsalliance/rocket-chip/blob/v1.6/src/main/scala/subsystem/Configs.scala"><code>subsystem/Configs.scala</code></a> 的 <code>WithRV32</code>：<code>mulDiv = Some(MulDivParams(mulUnroll = 8))</code>，每個 cycle 算 8 個 bit，early-out 是預設的 false。</li>
+<li><a href="https://github.com/chipsalliance/rocket-chip/blob/v1.6/src/main/scala/rocket/Multiplier.scala"><code>rocket/Multiplier.scala</code></a> 的 <code>MulDiv</code> 狀態機：<code>s_ready</code> 收請求 → <code>s_mul</code> 每 cycle 算 8 bits，32 ÷ 8 = 4 cycles → <code>s_done_mul</code> 送出結果；<code>io.req.ready := state === s_ready</code>，回到 <code>s_ready</code> 才收下一個。</li>
+</ul>
+<p><strong>意義</strong>：結構上每個 MUL 約 1 + 4 + 1 = 6 cycles，而且一次只能做一個。所以相依與不相依都是 908：不相依的 MUL 雖然不用等資料，但要等乘法器空出來。量到的 6.35 比 6 多約 0.35，推測是抓指令：程式沒有迴圈，多 96 個 MUL 就多 384 bytes 新指令，約 6 條沒抓過的 64-byte I-cache line。這部分還沒用波形確認。</p>
+<h3>1.5 Own 的 GEMM 內迴圈在做什麼</h3>
+<p>C 原始碼（<code>workloads/gemm/gemm.c</code>）：</p>
+<pre><code>for (i = 0; i &lt; M; i++)
+  for (j = 0; j &lt; N; j++) {
+    acc = 0;
+    for (k = 0; k &lt; K; k++)
+      acc += a[i][k] * b[k][j];
+    c[i][j] = acc;
+  }
+</code></pre>
+<p>最內層 k 迴圈編譯後的 7 條指令（<code>riscv64-unknown-elf-objdump -d own.elf</code>，位址 0x88–0xa0）：</p>
+<table>
+<thead>
+<tr>
+<th>位址</th>
+<th>指令</th>
+<th>在做什麼</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td>0x88</td>
+<td><code>lw a4, 0(a3)</code></td>
+<td>讀 <code>a[i][k]</code>；a3 指向 A 的第 i 列第 k 個元素</td>
+</tr>
+<tr>
+<td>0x8c</td>
+<td><code>lw a1, 0(a5)</code></td>
+<td>讀 <code>b[k][j]</code>；a5 指向 B 的第 k 列第 j 個元素</td>
+</tr>
+<tr>
+<td>0x90</td>
+<td><code>addi a5, a5, 128</code></td>
+<td>a5 往下一列：B 一列 32 個 int × 4 bytes = 128 bytes</td>
+</tr>
+<tr>
+<td>0x94</td>
+<td><code>addi a3, a3, 4</code></td>
+<td>a3 往右一個元素：4 bytes</td>
+</tr>
+<tr>
+<td>0x98</td>
+<td><code>mul a4, a4, a1</code></td>
+<td><code>a[i][k] * b[k][j]</code></td>
+</tr>
+<tr>
+<td>0x9c</td>
+<td><code>add a2, a2, a4</code></td>
+<td><code>acc += 乘積</code>；a2 就是 acc</td>
+</tr>
+<tr>
+<td>0xa0</td>
+<td><code>bne a5, a0, 0x88</code></td>
+<td>a5 還沒走到 B 這一行的結尾（a0）就回到 0x88，也就是 k &lt; K</td>
+</tr>
+</tbody>
+</table>
+<p><strong>為什麼 MUL 的延遲會整個露出來</strong>：0x9c 的 <code>add</code> 馬上要用 0x98 <code>mul</code> 的結果。Own 的 MUL 一拍完成，<code>add</code> 不用等；Rocket 的 MUL 約 6 拍，<code>add</code> 就要等，而且是循序管線，後面的指令也跟著停。所以 Rocket 每次內迴圈多花約 5 cycles，總共 32,768 次。</p>
+<h3>1.6 怎麼用 perf model 知道差距主要在乘法器</h3>
+<p>不能說「只有」差在乘法器，但可以算出「幾乎全部」。三步：</p>
+<ol>
+<li><strong>先拆 Own 自己</strong>（RTL 計數器，Item 12 REPORT 診斷表）：305,579 = 236,717（完成指令的 cycle）+ 65,534（分支 flush）+ 3,328（mem stall）。</li>
+<li><strong>再拆 Rocket</strong>：413,330 − 236,717 = 176,613 個沒有指令完成的 cycle。Rocket 只有 retire 紀錄，看不到原因。</li>
+<li><strong>用 model 換零件</strong>：把 Own 的 model 換成 Rocket 類的前端（<code>--bp bht</code>：抓指令時就用 BTB 預測，猜對的 taken 不損失 cycle），Own 的 65,534 cycles 分支 flush 幾乎消失，剩 242,168。再讓每個 MUL 多 5.35 cycles（只改這一項），得到 242,168 + 175,309 = 417,476，和 Rocket 實測 413,330 差 1.0%。</li>
+</ol>
+<p><strong>對帳</strong>：Own 與 Rocket 的差 107,751 = Rocket 多出的 176,613 − Own 多出的 68,862。Rocket 多出的 176,613 裡，乘法器約 175,309，其他只剩約 1,300；Own 多出的 68,862 幾乎都是分支 flush。所以「Rocket 多的幾乎都是乘法器，Own 多的幾乎都是分支」。</p>
+<p><strong>限制</strong>：model 只換兩個零件就對到 1%，代表這組解釋說得通，但不是唯一解。5.35 可能含抓指令成本（偏高），<code>bht</code> 假設猜對的 taken 完全沒有損失（Rocket 實際可能有一點，偏低），兩個誤差方向相反，可能互相抵消。要更確定，需要對 8 個 workload 都做同樣的重建，或在 Rocket 的波形上直接量 <code>MulDiv</code> 的 <code>io.req.fire</code> 到 <code>io.resp.valid</code>。</p>
 <h2>2. Own 的週期 1.885 ns、門檻 1.39 ns、Rocket 1.3 GHz</h2>
 <blockquote>
-<p>「損益兩平點是 413,330 ÷ 305,582 ≈ 1.35 倍。整顆 Own 的週期是 1.885 ns，所以只要 Rocket 在同樣條件下的週期短於 1.885 ÷ 1.35 ≈ 1.39 ns（約 720 MHz 以上），Own 就比 Rocket 慢。Berkeley 2014 年的 45 nm SOI 晶片上，Rocket 跑到 1.3 GHz（約 0.77 ns）；製程庫不同不能直接相除，但與 1.39 ns 的門檻差距很大。」 ——Item 12 檢查頁，〈PPA〉段的滑桿說明</p>
+<p>「損益兩平點是 413,330 ÷ 305,582 ≈ 1.35 倍。整顆 Own 的週期是 1.885 ns，所以只要 Rocket 在同樣條件下的週期短於 1.885 ÷ 1.35 ≈ 1.39 ns（約 720 MHz 以上），Own 就比 Rocket 慢。Berkeley 2014 年的 45 nm SOI 晶片上，Rocket 跑到 1.3 GHz（約 0.77 ns）；製程庫不同不能直接相除，但與 1.39 ns 的門檻差距很大。」
+——Item 12 檢查頁，〈PPA〉段的滑桿說明</p>
 </blockquote>
-<p><strong>判定</strong>：Own 的 1.885 ns 是合成估計；門檻是算術；Rocket 的 1.3 GHz 是文獻值，不是我們量的。</p>
-<p><strong>來源</strong></p>
-<ul>
-<li><strong>OpenSTA 報告 <code>site-data/item12/sta/own_with_mul.rpt</code></strong>（AIAS2026 repo）：整顆 Own 合成後的靜態時序分析。最慢的 reg→reg 路徑 data arrival = 1.885 ns，終點是 <code>exmem_result</code>。這是「1.885 ns」的出處。</li>
-<li><strong>合成用的 wrapper <code>site-data/item12/sta/syn_top.sv</code></strong>：合成範圍是 <code>core</code> 加 1 KiB / 64 B / 4-way 的 <code>dcache</code>，指令記憶體與主記憶體當成外部埠。說明量到的是哪些電路。</li>
-<li><strong><a href="https://github.com/The-OpenROAD-Project/OpenROAD-flow-scripts">OpenROAD-flow-scripts 的 Nangate45 typical 元件庫</a></strong>：開源的 45 nm 教學用標準元件庫，提供每個邏輯閘的延遲與面積。是 ps 與 µm² 數字的基礎。</li>
-<li><strong><a href="https://people.eecs.berkeley.edu/~krste/papers/eos18-esscirc2014.pdf">Lee et al., “A 45nm 1.3GHz 16.7 Double-Precision GFLOPS/W RISC-V Processor with Vector Accelerators”, ESSCIRC 2014</a></strong>：Berkeley 的雙核 64-bit Rocket + Hwacha 向量加速器晶片，摘要寫 45 nm SOI 製程、1.2 V 時最高 1.3 GHz。支持「Rocket 是為高時脈設計、且真的下線過」。</li>
-</ul>
-<p><strong>詳細說明</strong></p>
+<p><strong>判定</strong>：1.885 ns 是合成估計；1.39 ns 是算術；1.3 GHz 是文獻值，只用來抓範圍，不是直接比較。</p>
+<h3>2.1 靜態時序分析（STA）怎麼找到最慢的路徑</h3>
+<p>時脈週期的上限，取決於「一個暫存器送出資料，經過一串邏輯閘，到下一個暫存器之前」最久要多久。STA 不跑任何程式，而是把電路裡每一條這樣的路徑都算一遍：</p>
 <ol>
-<li><strong>門檻怎麼算</strong>：執行時間 = cycles × 週期。Own 的 cycle 少 413,330 ÷ 305,582 = 1.353 倍，所以兩邊時間相等時 Rocket 週期 = 1.885 ÷ 1.353 = 1.394 ns，換成頻率 1 ÷ 1.394 ns = 717 MHz。（這句用 model 的 305,582；用實測 305,579 算出來一樣是 1.353。）</li>
-<li><strong>為什麼 1.885 ns 可以當下限</strong>：沒算到的東西——繞線延遲、時脈偏移、IF 同週期讀指令記憶體、真正的 16 KiB SRAM——補上都只會讓週期變長。Own 實際週期會 ≥ 1.885 ns，門檻只會變高，「Own 不一定比較快」不會被推翻。</li>
-<li><strong>為什麼不直接比 1.3 GHz</strong>：那是 IBM 45 nm SOI、完整實體設計、64-bit 雙核的結果，與 Nangate45 只合成的數字不同條件。所以只用來標位置，結論靠的是門檻。</li>
-<li><strong>限制</strong>：Rocket 的週期我們沒有用同一套流程量；要真正比較，需要從 Chipyard 產生 Rocket 的 Verilog，用同一套 Nangate45 + OpenSTA 流程量。已列在工作清單。</li>
+<li><strong>合成</strong>：Yosys 把 Own 的 RTL（<code>core</code> + 1 KiB <code>dcache</code>，wrapper 是 <code>site-data/item12/sta/syn_top.sv</code>）轉成 Nangate45 元件庫裡的實際邏輯閘（NAND2、XOR2、DFF⋯⋯）。</li>
+<li><strong>補 buffer</strong>：一個暫存器推上千個閘時，真正的流程會自動插 buffer。我們用簡化腳本把每條線限制在最多推 16 個負載。</li>
+<li><strong>逐閘加總延遲</strong>：OpenSTA 從元件庫查每個閘的延遲（依輸入訊號變化的快慢與它要推的負載），從起點暫存器的時脈邊緣開始，沿路把每一級的延遲加起來，得到資料到達終點暫存器的時間，叫 <strong>data arrival time</strong>。</li>
+<li><strong>排出最慢的</strong>：對每個終點取最慢的那條，再全部排序，最慢的就是決定週期的關鍵路徑。出處：<code>site-data/item12/sta/own_with_mul.rpt</code>（<code>report_checks</code>）。</li>
 </ol>
+<h3>2.2 1.885 ns 這條路徑由什麼組成</h3>
+<p>報告裡最慢的一條：起點是 <code>u_core.memwb_rd[0]</code>（MEM/WB 暫存器裡「要寫回哪個暫存器」的編號），終點是 <code>exmem_result</code>（EX/MEM 暫存器裡 EX 的運算結果），共 66 級閘：</p>
+<table>
+<thead>
+<tr>
+<th>累計時間</th>
+<th>這一段大致在做什麼</th>
+<th>依據</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td>0 → 0.232 ns</td>
+<td>起點暫存器 clk → Q</td>
+<td>報告第一行 <code>DFF_X1 ... 0.232</code></td>
+</tr>
+<tr>
+<td>約 0.23 → 0.6 ns</td>
+<td>比對 MEM/WB 的目的暫存器是否等於 EX 要讀的暫存器，選 forwarding 的資料</td>
+<td>起點是 <code>memwb_rd</code>，這段多是 NOR / AOI / XNOR 比較與選擇</td>
+</tr>
+<tr>
+<td>約 0.6 → 1.5 ns</td>
+<td>33×33 乘法器的部分積相加</td>
+<td>大量 XOR / XNOR（加法器的和）</td>
+</tr>
+<tr>
+<td>約 1.5 → 1.885 ns</td>
+<td>最後的進位鏈與結果選擇，寫進 <code>exmem_result</code></td>
+<td>一串 NAND2</td>
+</tr>
+</tbody>
+</table>
+<p>合成後內部訊號的名字大多消失，只剩起點與終點，所以中間兩段是依閘的種類推斷的，不是報告直接寫的。報告用 1 ns 的假時脈只是為了排出路徑順序，所以它顯示 slack 為負；我們只讀 data arrival 這一欄。</p>
+<h3>2.3 門檻 1.39 ns 的公式與意義</h3>
+<table>
+<thead>
+<tr>
+<th>公式</th>
+<th>算出來</th>
+<th>意義</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td>執行時間 = cycles × 每個 cycle 的長度</td>
+<td>—</td>
+<td>比快慢要看時間，cycles 只是其中一項</td>
+</tr>
+<tr>
+<td>413,330 ÷ 305,582</td>
+<td>1.353</td>
+<td>Own 的 cycle 數少多少倍</td>
+</tr>
+<tr>
+<td>1.885 ÷ 1.353</td>
+<td>1.394 ns</td>
+<td>Rocket 的週期要多長，兩邊時間才一樣。Rocket 週期比這短，Own 就比較慢</td>
+</tr>
+<tr>
+<td>1 ÷ 1.394 ns</td>
+<td>717 MHz</td>
+<td>同一個門檻換成頻率</td>
+</tr>
+<tr>
+<td>305,579 × 1.885 ns</td>
+<td>576 µs</td>
+<td>Own 跑 GEMM 32³ 的時間</td>
+</tr>
+</tbody>
+</table>
+<p>（305,582 是 model 值，305,579 是實測值，兩者算出的比例都是 1.353。）</p>
+<p><strong>為什麼 1.885 ns 可以當 Own 的下限</strong>：沒算進去的東西——繞線延遲、時脈偏移、IF 同一拍讀指令記憶體（指令記憶體不在合成範圍內）、真正的 16 KiB SRAM——補上只會更慢。所以真實的 Own 週期只會更長，門檻只會更高，「Own 不一定比較快」不會被推翻。</p>
+<h3>2.4 1.3 GHz 是抓範圍，不是直接比較</h3>
+<p><strong>不能直接比的原因</strong>：</p>
+<ul>
+<li>製程不同：Berkeley 晶片是 IBM 45 nm SOI，我們是開源的 Nangate45 教學元件庫。</li>
+<li>流程不同：晶片做完了擺放、繞線、時脈樹，還量了真的矽；我們只做到合成。</li>
+<li>設計不同：晶片是 64-bit 雙核加 Hwacha 向量加速器；Item 12 比的是 32-bit 單核。</li>
+</ul>
+<p><strong>為什麼還是放上去</strong>：它只回答一件事——Rocket 這套管線本來就是為高時脈設計，而且在 45 nm 等級的製程真的跑到 1.3 GHz（約 0.77 ns）。我們的門檻是 1.39 ns，比 0.77 ns 長 1.8 倍。要讓 Own 反過來比較快，Rocket 在我們的流程下必須慢到 1.39 ns 以上，也就是比晶片實測慢 1.8 倍以上。這只是範圍上的參考。</p>
+<p><strong>真正能比的做法</strong>：從 Chipyard 產生 Rocket 的 32-bit Verilog，用同一套 Nangate45 + OpenSTA 流程量出它的最長路徑，再和 1.885 ns 比。這件事列在工作清單，還沒做。</p>
+<p>出處：<a href="https://people.eecs.berkeley.edu/~krste/papers/eos18-esscirc2014.pdf">Lee et al., ESSCIRC 2014</a>（摘要：45 nm SOI、1.2 V 時最高 1.3 GHz、雙核 64-bit）。</p>
 <h2>3. 1-cycle 乘法器讓整顆時脈慢約 35%</h2>
 <blockquote>
 <p>「整顆核心 STA：有 1-cycle 乘法器時最長路徑 1.885 ns，拿掉後 1.399 ns，乘法器讓整顆時脈慢約 35%。」 ——Item 12 檢查頁，〈可能寫錯的地方〉第 6 項；〈PPA〉段的整顆 STA 表</p>
