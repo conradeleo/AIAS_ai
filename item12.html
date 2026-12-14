@@ -67,7 +67,7 @@ footer { padding:48px 0 64px; color:var(--muted); font-size:14px; }
     <dt>這個比較想解釋什麼？</dt>
     <dd>哪些設計選擇在花 cycle、各花多少。結論：GEMM32 上 Own 輸 CVA6 是因為沒有分支預測（每次 taken 分支沖掉 2 cycles，共 65,534 cycles），Own 贏 Rocket 是因為乘法器只要 1 cycle；資料快取在 16 KiB 時幾乎不是因素（Own 的 mem stall 只有 3,328 cycles）。</dd>
     <dt>Berkeley 的 5-stage Rocket 為什麼 cycle 比 Own 多很多？</dt>
-    <dd>主因是乘法器：Rocket 每個 MUL 約 6.35 cycles（Own 1 cycle），GEMM32 有 32,768 個 MUL，光這項就約 17.5 萬 cycles。其次是真實的 I$/D$ 與 TileLink 記憶體路徑，以及較大的分支誤判代價（推估約 3 cycles）。這些是為了跑到高時脈、可以真的下線而做的取捨；Own 用理想化的單週期乘法與記憶體換到低 cycle 數，但時脈跑不到同樣高，cycle 少不等於比較快（見 PPA 段）。</dd>
+    <dd>主因是乘法器：Rocket 每個 MUL 約 6.35 cycles（Own 1 cycle），GEMM32 有 32,768 個 MUL，光這項就約 17.5 萬 cycles。其次是真實的 I$/D$ 與 TileLink 記憶體路徑，以及較大的分支誤判代價（由關掉預測器的實測推算約 2.7 cycles）。這些是為了跑到高時脈、可以真的下線而做的取捨；Own 用理想化的單週期乘法與記憶體換到低 cycle 數，但時脈跑不到同樣高，cycle 少不等於比較快（見 PPA 段）。</dd>
   </dl>
   </div>
 </section>
@@ -76,7 +76,7 @@ footer { padding:48px 0 64px; color:var(--muted); font-size:14px; }
   <h2>用自己的 perf model 重建三顆核心</h2>
   <p class="prose">Own 的 C++ perf model 與 RTL 的 cycle 計數器逐項對得上。這週替它加了一個只影響模型的選項 <code>--mul-cycles</code>（預設 0，不改 RTL），再配合既有的 <code>--bp bht</code>，就能問「如果 Own 有 CVA6 或 Rocket 的分支預測和乘法器延遲，會跑幾 cycles？」額外延遲不是拿來湊答案的，而是從 report 自己的 MUL 微基準斜率（32 與 128 個 MUL 相減）算出來的（做法與合理性見<a href="#method">方法說明</a>）。<b>更正（12/13）</b>：先前版本用 <code>--bp bht</code> 代表 CVA6，但那是 model 專用、IF 有 BTB 的設定，不是 CVA6 的配置；CVA6 改成上下界表示。</p>
   <div class="tbl"><table class="num2"><thead><tr><th>核心／模型</th><th>gemm 區段 cycles</th><th>相對實測</th><th>說明</th></tr></thead><tbody><tr><td>Own（實測，report）</td><td>305,579</td><td>—</td><td>—</td></tr><tr><td>Own 模型：不預測分支、MUL 1 cycle</td><td>305,582</td><td>+0.001%</td><td>與 RTL 計數器逐項相同</td></tr><tr><td>CVA6（實測，report）</td><td>277,570</td><td>—</td><td>—</td></tr><tr><td>Own 模型 <code>cva6</code> 模式（RTL 也有）</td><td>273,907</td><td>−1.3%</td><td>ID 預測、taken 1 bubble、無 BTB，與 CVA6 設定同類；還沒加 MUL 延遲</td></tr><tr><td>上界：<code>cva6</code> 模式 + 每個 MUL 多 1.25</td><td>314,867</td><td>+13.4%</td><td>假設分支 bubble 與 MUL stall 直接相加</td></tr><tr><td>下界附近：<code>bht</code>（IF 有 BTB，0 bubble）+ 每個 MUL 多 1.25</td><td>283,128</td><td>+2.0%</td><td>假設分支 bubble 全被藏起來（model only 設定）</td></tr><tr><td>Rocket（實測，report）</td><td>413,330</td><td>—</td><td>—</td></tr><tr><td>Own 模型 <code>bht</code> + 每個 MUL 多 5.35</td><td>417,476</td><td>+1.0%</td><td>Rocket 有 BTB，<code>bht</code> 設定較接近；5.35 = 微基準斜率 6.35 減 1</td></tr></tbody></table></div>
-  <p class="caption">GEMM 32³、seed 2、16 KiB / 64 B / 4-way、L=10，量測區段為 <code>gemm</code> 函式。Rocket 可以用「BTB 類前端 + 慢 MUL」重建到 +1%。CVA6 則落在上下界之間：只加分支預測就已經低於 CVA6，再加 MUL 延遲又高出 13%，表示 CVA6 的前端很可能把 taken bubble 和 MUL stall 重疊掉（前後端之間有指令佇列）。這種重疊用加法算不出來，正是 cycle-level model 要處理的，詳見<a href="team-plan.html">團隊專案執行方式</a>。</p>
+  <p class="caption">GEMM 32³、seed 2、16 KiB / 64 B / 4-way、L=10，量測區段為 <code>gemm</code> 函式。Rocket 可以用「BTB 類前端 + 慢 MUL」重建到 +1%。CVA6 的實測值比下界還低約 2%：只加分支預測就已經低於 CVA6，再加 MUL 延遲又高出 13%。微基準的「每個 MUL 多 1.25」很可能含有抓指令的成本（見方法說明），表示 CVA6 的前端很可能把 taken bubble 和 MUL stall 重疊掉（前後端之間有指令佇列）。這種重疊用加法算不出來，正是 cycle-level model 要處理的，詳見<a href="team-plan.html">團隊專案執行方式</a>。</p>
   <div class="tbl"><table class="num2"><thead><tr><th>Own 分支預測</th><th>gemm 區段 cycles</th><th>說明</th></tr></thead><tbody><tr><td>不預測（Own 現況）</td><td>305,582</td><td>65,534 = 2 × 32,767 次 taken 分支</td></tr><tr><td>BTFN 靜態</td><td>274,929</td><td>迴圈回跳猜中，出迴圈那次猜錯</td></tr><tr><td><code>cva6</code>：ID 查 BHT，taken 1 bubble</td><td>273,907</td><td>RTL 也有這個模式；GEMM 只有迴圈分支，結果和 BTFN 幾乎一樣</td></tr><tr><td><code>bht</code>：IF 有 BTB + BHT，0 bubble</td><td>242,168</td><td>model only，Rocket 類的前端</td></tr><tr><td>完美預測</td><td>240,046</td><td>下限</td></tr></tbody></table></div>
   <p class="caption">只換 Own 的分支預測器。CVA6 report 裡「BHT 關掉結果不變」也說得通：Thales 的 CVA6 perf model 顯示 BHT 查不到時退回「往回跳就猜 taken」的靜態預測，對迴圈幾乎一樣準。</p>
 </section>
@@ -365,7 +365,7 @@ footer { padding:48px 0 64px; color:var(--muted); font-size:14px; }
   <h3 style="margin-top:22px">整顆 Own 的靜態時序分析（STA）</h3>
   <p class="prose">把 core 加上 dcache（1 KiB／64 B／4-way，用暫存器當陣列）一起合成到 Nangate45，插入 fan-out buffer 後用 OpenSTA 找每一級最慢的 reg→reg 路徑。另外做一個「拿掉 1-cycle 乘法器」的版本，看乘法器到底拉長多少。</p>
   <div class="tbl"><table class="num2"><thead><tr><th>版本</th><th>最長 reg→reg</th><th>路徑在哪</th><th>換算時脈</th></tr></thead><tbody><tr><td>Own（1-cycle MUL）</td><td>1.885 ns</td><td>EX：MEM/WB forwarding → 運算元 mux → 乘法器 → exmem_result</td><td>約 530 MHz</td></tr><tr><td>　同上，第二慢</td><td>1.829 ns</td><td>EX：forwarding → 分支比較 → redirect → pc</td><td></td></tr><tr><td>　同上，第三慢</td><td>1.801 ns</td><td>MEM：位址 → tag 比對 → 同週期寫入 cache 陣列</td><td></td></tr><tr><td>Own 拿掉乘法器（what-if）</td><td>1.399 ns</td><td>MEM：同週期 cache hit 寫入路徑</td><td>約 715 MHz</td></tr><tr><td>　同上，核心其他級</td><td>≈1.20 ns</td><td>除法器、forwarding、ID/EX 暫存器</td><td></td></tr></tbody></table></div>
-  <p class="caption">限制：只做到合成，沒有擺放繞線與時脈樹（實際會更慢）；typical corner；cache 陣列是暫存器而不是 SRAM macro；buffer tree 是簡化版的 repair_design。兩個版本用同一套流程，所以比例比絕對值可靠。為什麼這樣估合理，見<a href="#method">方法說明</a>。</p>
+  <p class="caption">限制：只做到合成，沒有擺放繞線與時脈樹（實際會更慢）；typical corner；cache 陣列是暫存器而不是 SRAM macro；buffer tree 是簡化版的 repair_design。兩個版本用同一套流程，所以比例比絕對值可靠；但拿掉乘法器後，不經過乘法器的 cache 寫入路徑也從 1.801 變成 1.399 ns，表示「慢約 35%」含有合成本身的變動，只能當量級。為什麼這樣估合理，見<a href="#method">方法說明</a>。</p>
   <div class="panel">
     <label for="ratio"><b>Own 的 cycle 比 Rocket 長幾倍：</b><span id="ratio-out">1.35×</span></label>
     <input id="ratio" type="range" min="1" max="2.2" step="0.01" value="1.35" style="width:100%;margin:10px 0">
@@ -387,7 +387,7 @@ footer { padding:48px 0 64px; color:var(--muted); font-size:14px; }
     el.addEventListener('input',draw); draw();
   })();
   </script>
-  <p class="prose">面積也一樣：組合乘法器 10,331 µm²，是 ALU 的約 7 倍、迭代一步的約 3 倍。CVA6 的折衷是把乘法器切成 2 級管線（Thales 模型 MUL duration = 2），每個 MUL 只多約 1 cycle、cycle 也不必拉長。Thales 團隊在 perf model 先試 dual-issue，CoreMark/MHz 約 +40%，面積與功耗也跟著上升，這就是「先用模型算 cycle，再用 PPA 決定值不值得」。</p>
+  <p class="prose">面積也一樣：組合乘法器 10,331 µm²，是 ALU 的約 7 倍、迭代一步的約 3 倍。CVA6 的做法是在乘法器後面加一個輸出暫存器（RTL <code>multiplier.sv</code> 的 <code>mult_result_q</code>，乘法本身仍是一拍完成的「single stage」；Thales 模型的 MUL duration = 2），每個相依 MUL 多約 1 cycle，但乘法器不再和 forwarding、結果選擇串在同一拍。Thales 團隊在 perf model 先試 dual-issue，CoreMark/MHz 約 +40%，功耗 +7%、面積 +11%，這就是「先用模型算 cycle，再用 PPA 決定值不值得」。</p>
 </section>
 
 <section class="wrap" id="g64">
