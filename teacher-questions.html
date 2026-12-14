@@ -1,0 +1,305 @@
+<!DOCTYPE html>
+<html lang="zh-Hant">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>老師質疑的原文、來源與說明</title>
+<link href="https://fonts.googleapis.com/css2?family=IBM+Plex+Mono:wght@400;500&family=IBM+Plex+Sans+Condensed:wght@500;600;700&family=IBM+Plex+Sans:wght@400;500;600&display=swap" rel="stylesheet">
+<style>
+:root { --paper:#e9edf1; --grid:#d8dee5; --panel:#fff; --ink:#15212e; --muted:#566577; --trace:#2350c8;
+  --pass:#0b7a5e; --fail:#b3261e; --block:#9a6a00; --hold:#6b4fbb; --rule:#c9d1da;
+  --cond:"IBM Plex Sans Condensed","Arial Narrow",sans-serif; --sans:"IBM Plex Sans","PingFang TC","Noto Sans TC",system-ui,sans-serif;
+  --mono:"IBM Plex Mono",ui-monospace,monospace; }
+* { box-sizing:border-box; }
+body { margin:0; color:var(--ink); font:17px/1.65 var(--sans); background-color:var(--paper);
+  background-image:linear-gradient(var(--grid) 1px,transparent 1px),linear-gradient(90deg,var(--grid) 1px,transparent 1px);
+  background-size:24px 24px; }
+a { color:var(--trace); }
+.wrap { max-width:1120px; margin:0 auto; padding:0 24px; }
+.prose { max-width:70ch; }
+nav.top { padding-top:24px; font-size:15px; }
+header.hero { padding-top:40px; padding-bottom:12px; }
+.hero h1 { font:700 clamp(34px,5.2vw,60px)/1.05 var(--cond); margin:0 0 18px; max-width:20ch; }
+.hero p.lede { font-size:19px; color:var(--muted); margin:0; max-width:62ch; }
+section { padding-top:48px; }
+h2 { font:600 30px/1.15 var(--cond); margin:0 0 12px; }
+h3 { font:600 19px/1.3 var(--sans); margin:0 0 6px; }
+.panel { background:var(--panel); border:1px solid var(--rule); border-radius:6px; padding:18px 20px; margin:16px 0; }
+.qa dt { font-weight:600; margin-top:14px; }
+.qa dd { margin:4px 0 0; }
+.tbl { overflow-x:auto; margin:14px 0; }
+table { border-collapse:collapse; background:var(--panel); border:1px solid var(--rule); min-width:640px; width:100%; font-size:15px; }
+th,td { text-align:left; padding:8px 12px; border-bottom:1px solid var(--rule); vertical-align:top; }
+th { font:600 14px var(--sans); color:var(--muted); background:#f5f7f9; }
+table.num2 td:nth-child(2), table.num3 td:nth-child(3) { font-family:var(--mono); white-space:nowrap; text-align:right; }
+.scope { background:var(--panel); border:1px solid var(--rule); border-radius:6px; padding:14px; overflow-x:auto; margin:14px 0; }
+.scope svg { display:block; min-width:900px; width:100%; height:auto; }
+.caption { font-size:14px; color:var(--muted); }
+ol.errs { list-style:none; padding:0; margin:0; counter-reset:e; }
+ol.errs li { background:var(--panel); border:1px solid var(--rule); border-radius:6px; padding:14px 18px 6px; margin:12px 0; position:relative; }
+ol.errs li h3::before { counter-increment:e; content:counter(e) ". "; color:var(--muted); }
+ol.errs p { margin:4px 0 10px; }
+p.fix { color:#24394f; }
+.sev { float:right; font:600 13px var(--sans); padding:1px 10px; border-radius:10px; }
+.sev-h { background:#f3e3e1; color:var(--fail); } .sev-m { background:#f6ecd6; color:var(--block); } .sev-l { background:#e3f0ea; color:var(--pass); }
+code { font-family:var(--mono); font-size:0.92em; }
+.key { border-left:4px solid var(--trace); }
+footer { padding:48px 0 64px; color:var(--muted); font-size:14px; }
+
+main.doc { max-width: 900px; }
+main.doc h1 { font:700 clamp(32px,4.6vw,52px)/1.08 var(--cond); margin:40px 0 16px; }
+main.doc h2 { margin-top:44px; padding-top:12px; border-top:1px solid var(--rule); }
+main.doc blockquote { margin:12px 0; padding:12px 16px; background:var(--panel); border-left:4px solid var(--block); border-radius:0 6px 6px 0; color:#24394f; }
+main.doc li { margin:4px 0; }
+main.doc table { min-width:0; }
+</style>
+</head>
+<body>
+<nav class="wrap top"><a href="index.html">← 回到 RISC-V AI Engineering Platform</a> · <a href="item12.html">Item 12 檢查</a> · <a href="team-plan.html">團隊專案執行方式</a></nav>
+<main class="wrap doc"><h1>老師質疑的原文、來源與說明</h1>
+<p>每一項先原樣複製網頁上的句子並標出位置，再列來源（是什麼、哪一段、支持什麼），最後是詳細說明與判定。判定分三種：有來源支持、推算或推測（標出假設）、已更正。引用的原文是老師看到的版本；判定為「要更正」的句子已在 12/14 改正。相關頁面：<a href="item12.html">Item 12 檢查頁</a>、<a href="item12.html#method">方法說明</a>、<a href="item12.html#numbers">每個數字從哪來</a>、<a href="team-plan.html">團隊專案頁</a>。</p>
+<h2>1. Rocket 每個 MUL 約 6.35 cycles</h2>
+<blockquote>
+<p>「主因是乘法器：Rocket 每個 MUL 約 6.35 cycles（Own 1 cycle），GEMM32 有 32,768 個 MUL，光這項就約 17.5 萬 cycles。」 ——Item 12 檢查頁，〈先回答三個問題〉第三題</p>
+</blockquote>
+<p><strong>判定</strong>：推算，有原始碼與量測兩方面支持。</p>
+<p><strong>來源</strong></p>
+<ul>
+<li><strong>Item 12 的 <code>results.csv</code>，<code>micro,mul_dep_32</code>、<code>mul_dep_128</code>、<code>mul_ind_*</code> 四列</strong>：隊上用 Verilator 跑 Rocket v1.6 <code>DefaultRV32Config</code> 得到的 cycle 數。Rocket 32 個 MUL 用 298 cycles、128 個用 908 cycles，相依與不相依完全相同。這提供「每個 MUL 花幾個 cycle」的量測值，以及「前後 MUL 不能重疊」的證據。</li>
+<li><strong><a href="https://github.com/chipsalliance/rocket-chip/blob/v1.6/src/main/scala/system/Configs.scala">rocket-chip v1.6 <code>system/Configs.scala</code></a></strong>：<code>DefaultRV32Config = WithRV32 ++ DefaultConfig</code>，說明我們比的 Rocket 用哪一組設定。</li>
+<li><strong><a href="https://github.com/chipsalliance/rocket-chip/blob/v1.6/src/main/scala/subsystem/Configs.scala">rocket-chip v1.6 <code>subsystem/Configs.scala</code></a></strong> 的 <code>WithRV32</code>：把乘法器設成 <code>MulDivParams(mulUnroll = 8)</code>，early-out 維持預設的 false。說明乘法器每個 cycle 算 8 bits。</li>
+<li><strong><a href="https://github.com/chipsalliance/rocket-chip/blob/v1.6/src/main/scala/rocket/Multiplier.scala">rocket-chip v1.6 <code>rocket/Multiplier.scala</code></a></strong> 的 <code>MulDiv</code>：收到請求後進 <code>s_mul</code>，每 cycle 算 <code>mulUnroll</code> bits，32 ÷ 8 = 4 次後進 <code>s_done_mul</code> 送出結果；<code>io.req.ready</code> 只在 <code>s_ready</code> 時為真。說明結構上每個 MUL 約 1 + 4 + 1 = 6 cycles，而且一次只能做一個。</li>
+<li><strong>Own 編譯出的 <code>gemm</code> 反組譯</strong>：內迴圈 <code>lw lw addi addi mul add bne</code>，每次 1 個 MUL，GEMM 32³ 共 32³ = 32,768 次。</li>
+</ul>
+<p><strong>詳細說明</strong></p>
+<ol>
+<li><strong>6.35 怎麼算</strong>：(908 − 298) ÷ (128 − 32) = 610 ÷ 96 = 6.354。兩個微基準只差 96 個 MUL，相減消掉啟動、第一次抓指令、存結果這些固定成本。</li>
+<li><strong>17.5 萬怎麼算</strong>：原文的「這項」是指「比 Own 多花的」，即 (6.35 − 1) × 32,768 = 175,309 cycles，不是 6.35 × 32,768。報告時要講清楚，原文可以改寫成「多花約 17.5 萬」。</li>
+<li><strong>為什麼合理</strong>：量測（6.35）與原始碼推得的結構值（約 6）一致；相依＝不相依也和「一次只算一個」一致；拿這個參數去重建沒調過的 GEMM 32³，誤差 +1.0%（第 6 項）。</li>
+<li><strong>限制</strong>：微基準是不重複的直線程式，多 96 個 MUL 就多 384 bytes、約 6 條冷的 I-cache line。6.35 比結構值多出的約 0.35 推測是抓指令的成本，還沒用波形分開。要確認可以在 Rocket 的 VCD 量 <code>MulDiv</code> 的 <code>io.req.fire</code> 到 <code>io.resp.valid</code>。</li>
+</ol>
+<h2>2. Own 的週期 1.885 ns、門檻 1.39 ns、Rocket 1.3 GHz</h2>
+<blockquote>
+<p>「損益兩平點是 413,330 ÷ 305,582 ≈ 1.35 倍。整顆 Own 的週期是 1.885 ns，所以只要 Rocket 在同樣條件下的週期短於 1.885 ÷ 1.35 ≈ 1.39 ns（約 720 MHz 以上），Own 就比 Rocket 慢。Berkeley 2014 年的 45 nm SOI 晶片上，Rocket 跑到 1.3 GHz（約 0.77 ns）；製程庫不同不能直接相除，但與 1.39 ns 的門檻差距很大。」 ——Item 12 檢查頁，〈PPA〉段的滑桿說明</p>
+</blockquote>
+<p><strong>判定</strong>：Own 的 1.885 ns 是合成估計；門檻是算術；Rocket 的 1.3 GHz 是文獻值，不是我們量的。</p>
+<p><strong>來源</strong></p>
+<ul>
+<li><strong>OpenSTA 報告 <code>site-data/item12/sta/own_with_mul.rpt</code></strong>（AIAS2026 repo）：整顆 Own 合成後的靜態時序分析。最慢的 reg→reg 路徑 data arrival = 1.885 ns，終點是 <code>exmem_result</code>。這是「1.885 ns」的出處。</li>
+<li><strong>合成用的 wrapper <code>site-data/item12/sta/syn_top.sv</code></strong>：合成範圍是 <code>core</code> 加 1 KiB / 64 B / 4-way 的 <code>dcache</code>，指令記憶體與主記憶體當成外部埠。說明量到的是哪些電路。</li>
+<li><strong><a href="https://github.com/The-OpenROAD-Project/OpenROAD-flow-scripts">OpenROAD-flow-scripts 的 Nangate45 typical 元件庫</a></strong>：開源的 45 nm 教學用標準元件庫，提供每個邏輯閘的延遲與面積。是 ps 與 µm² 數字的基礎。</li>
+<li><strong><a href="https://people.eecs.berkeley.edu/~krste/papers/eos18-esscirc2014.pdf">Lee et al., “A 45nm 1.3GHz 16.7 Double-Precision GFLOPS/W RISC-V Processor with Vector Accelerators”, ESSCIRC 2014</a></strong>：Berkeley 的雙核 64-bit Rocket + Hwacha 向量加速器晶片，摘要寫 45 nm SOI 製程、1.2 V 時最高 1.3 GHz。支持「Rocket 是為高時脈設計、且真的下線過」。</li>
+</ul>
+<p><strong>詳細說明</strong></p>
+<ol>
+<li><strong>門檻怎麼算</strong>：執行時間 = cycles × 週期。Own 的 cycle 少 413,330 ÷ 305,582 = 1.353 倍，所以兩邊時間相等時 Rocket 週期 = 1.885 ÷ 1.353 = 1.394 ns，換成頻率 1 ÷ 1.394 ns = 717 MHz。（這句用 model 的 305,582；用實測 305,579 算出來一樣是 1.353。）</li>
+<li><strong>為什麼 1.885 ns 可以當下限</strong>：沒算到的東西——繞線延遲、時脈偏移、IF 同週期讀指令記憶體、真正的 16 KiB SRAM——補上都只會讓週期變長。Own 實際週期會 ≥ 1.885 ns，門檻只會變高，「Own 不一定比較快」不會被推翻。</li>
+<li><strong>為什麼不直接比 1.3 GHz</strong>：那是 IBM 45 nm SOI、完整實體設計、64-bit 雙核的結果，與 Nangate45 只合成的數字不同條件。所以只用來標位置，結論靠的是門檻。</li>
+<li><strong>限制</strong>：Rocket 的週期我們沒有用同一套流程量；要真正比較，需要從 Chipyard 產生 Rocket 的 Verilog，用同一套 Nangate45 + OpenSTA 流程量。已列在工作清單。</li>
+</ol>
+<h2>3. 1-cycle 乘法器讓整顆時脈慢約 35%</h2>
+<blockquote>
+<p>「整顆核心 STA：有 1-cycle 乘法器時最長路徑 1.885 ns，拿掉後 1.399 ns，乘法器讓整顆時脈慢約 35%。」 ——Item 12 檢查頁，〈可能寫錯的地方〉第 6 項；〈PPA〉段的整顆 STA 表</p>
+</blockquote>
+<p><strong>判定</strong>：合成估計。「乘法器是最慢路徑」有報告支持；「35%」這個比例依賴兩次合成可比，要加註不確定性。</p>
+<p><strong>來源</strong></p>
+<ul>
+<li><strong><code>site-data/item12/sta/own_with_mul.rpt</code></strong>：有乘法器的整顆 STA。最慢三個終點：<code>exmem_result</code> 1.885 ns（經過乘法器）、<code>pc</code> 1.829 ns（分支比較）、cache <code>data_a</code> 1.801 ns（同週期寫入）。</li>
+<li><strong><code>site-data/item12/sta/own_no_mul.rpt</code></strong>：同一套流程，只把合成用複本裡的乘積改成 0（<code>prod = 0</code>），等於拿掉乘法器。最慢路徑 1.399 ns，終點是 cache <code>data_a</code>。</li>
+<li><strong>OpenSTA 的 <code>report_checks</code></strong>：報告的是 data arrival time，含暫存器 clk→Q，不含 setup。</li>
+</ul>
+<p><strong>詳細說明</strong></p>
+<ol>
+<li><strong>算式</strong>：1.885 ÷ 1.399 = 1.347，即「慢約 35%」。</li>
+<li><strong>為什麼是「整顆」變慢</strong>：週期是全部 stage 共用的，等於最長的 reg→reg 路徑。乘法器在 EX 內，所以做任何指令的 cycle 都是 1.885 ns。</li>
+<li><strong>要主動講的不確定性</strong>：有乘法器的版本裡，cache 寫入路徑是 1.801 ns；拿掉乘法器後，同類路徑變成 1.399 ns，但這條路不經過乘法器。可能原因：起點 <code>exmem_result</code> 同時也是 forwarding 的來源，要推乘法器的大量輸入，buffer 樹變深；也可能是 ABC 對整個設計重新最佳化的差異。兩者都還沒驗證。所以比較穩的說法是：有乘法器時最慢路徑經過乘法器，而且其他兩條也在 5% 內；「慢 35%」是這兩次合成的結果，不是精確值。</li>
+<li><strong>怎麼驗證</strong>：看 1.801 ns 那條路徑的逐級報告，確認延遲是否花在 <code>exmem_result</code> 的 buffer 樹；或把乘法器輸入用暫存器隔開再跑一次。</li>
+</ol>
+<h2>4. 單一模組的 947 / 615 / 489 ps 與面積</h2>
+<blockquote>
+<p>「33×33 組合乘法器（Own 的 1-cycle MUL）｜10,331｜947｜Own 每個 cycle 都要等它」<br />
+「迭代乘法器每一步，8 bit/cycle（4 cycles）｜3,500｜615｜Rocket 類做法的示意」<br />
+——Item 12 檢查頁，〈PPA〉段的單一模組表（面積 µm²、最長路徑 ps）</p>
+</blockquote>
+<p><strong>判定</strong>：合成估計。947 與 489 ps 是 Own 自己的 RTL；615 ps 是我們自己寫的示意電路，不是 Rocket 的 RTL。</p>
+<p><strong>來源</strong></p>
+<ul>
+<li><strong>Yosys 0.33 + ABC，對 Nangate45 typical 元件庫合成</strong>：ABC 的 <code>stime -p</code> 印出「Delay」（模組內最長組合路徑），Yosys <code>stat -liberty</code> 印出「Chip area」（元件面積加總，不含繞線）。結果檔在 <code>site-data/item12/n_*.stat</code>。</li>
+<li><strong>Own 的 <code>alu.sv</code>、<code>muldiv.sv</code></strong>：489 ps / 1,522 µm² 與 1,093 ps / 11,993 µm² 的對象。</li>
+<li><strong><code>mul33_comb.sv</code></strong>：只寫 <code>p = a * b</code> 的 33×33 有號乘法，等於 Own <code>muldiv.sv</code> 裡 1-cycle MUL 的資料路徑。947 ps / 10,331 µm²。</li>
+<li><strong><code>mul_iter8.sv</code></strong>：我們自己寫的「每 cycle 算 8 bits」迭代乘法器，模仿 Rocket <code>mulUnroll = 8</code> 的做法。615 ps / 3,500 µm²。</li>
+</ul>
+<p><strong>詳細說明</strong></p>
+<ol>
+<li><strong>想說明什麼</strong>：一個 cycle 內做完整個 33×33 乘法（947 ps）比 ALU（489 ps）慢很多；拆成每 cycle 8 bits 後，每一步只要 615 ps、面積約三分之一，代價是要 4 個 cycle 以上。這是 Rocket 選擇迭代乘法器的原因。</li>
+<li><strong>615 ps 不能當成 Rocket 的週期</strong>：那是示意電路，Rocket 的週期由它自己最慢的一級決定，我們沒有量。</li>
+<li><strong>限制</strong>：ABC 沒有做 Booth / Wallace tree，商用工具的乘法器會更快；沒有繞線。只能看相對大小。</li>
+<li><strong>更正紀錄</strong>：第一版（12/11）沒有元件庫，只數通用邏輯閘層數（ALU 61 層、組合乘法器 90 層、迭代一步 80 層）。這種算法把每種閘當成一樣快，算出來 80 與 90 幾乎一樣，撑不起結論，所以改用 Nangate45 的 ps。</li>
+</ol>
+<h2>5. Rocket 的分支誤判代價「推估約 3 cycles」</h2>
+<blockquote>
+<p>「其次是真實的 <code>I$/D$</code> 與 TileLink 記憶體路徑，以及較大的分支誤判代價（推估約 3 cycles）。」 ——Item 12 檢查頁，〈先回答三個問題〉第三題</p>
+</blockquote>
+<p><strong>判定</strong>：推算，粗估。算出來是約 2.7，網頁寫「約 3」是四捨五入。</p>
+<p><strong>來源</strong></p>
+<ul>
+<li><strong>Item 12 <code>results.csv</code> 的 <code>predictor_off,gemm_32,Rocket</code></strong>：Rocket 關掉分支預測器跑 GEMM 32³ = 505,262 cycles。預測器關掉時，每次 taken 都要等分支解出來再重抓。</li>
+<li><strong>Own 的 RTL 設計</strong>：分支在 EX 解出，猜不跳，每次 taken 沖掉 2 條（RTL 計數器 65,534 = 2 × 32,767）。</li>
+<li><strong>perf model</strong> <code>--bp nt</code> 的 gemm 區段 305,582，以及第 1 項的每個 MUL 多 5.35。</li>
+</ul>
+<p><strong>詳細說明</strong></p>
+<ol>
+<li><strong>算式</strong>：先假設 Rocket 關預測器時和 Own 一樣每次 taken 付 2 cycles，再加上慢乘法器：305,582 + 5.35 × 32,768 = 480,891。實測 505,262 多了 24,371，分給 32,767 次 taken，每次多 0.74，所以 Rocket 每次約 2 + 0.74 = 2.74 cycles。</li>
+<li><strong>假設</strong>：多出來的 24,371 全部算在分支上。如果 Rocket 的 I-cache 或 D-cache 也有額外成本，分支代價會更小。</li>
+<li><strong>建議改寫</strong>：「約 2.7 cycles（由關預測器的實測推算）」，比「約 3」精確。</li>
+<li><strong>怎麼驗證</strong>：在 Rocket 的波形上量 <code>take_pc</code> 到下一條有效指令進入 decode 的 cycle 數。</li>
+</ol>
+<h2>6. Rocket 重建到 +1.0%</h2>
+<blockquote>
+<p>「Own 模型 bht + 每個 MUL 多 5.35｜417,476｜+1.0%｜Rocket 有 BTB，bht 設定較接近；5.35 = 微基準斜率 6.35 減 1」<br />
+「Rocket 可以用「BTB 類前端 + 慢 MUL」重建到 +1%。」<br />
+——Item 12 檢查頁，〈用自己的 perf model 重建三顆核心〉表格與圖說</p>
+</blockquote>
+<p><strong>判定</strong>：推算。「Rocket 有 BTB」有原始碼支持；+1.0% 是算術結果，但可能有誤差互相抵消。</p>
+<p><strong>來源</strong></p>
+<ul>
+<li><strong><a href="https://github.com/chipsalliance/rocket-chip/blob/v1.6/src/main/scala/tile/RocketTile.scala">rocket-chip v1.6 <code>tile/RocketTile.scala</code></a></strong>：<code>RocketTileParams</code> 的預設是 <code>btb = Some(BTBParams())</code>。</li>
+<li><strong><a href="https://github.com/chipsalliance/rocket-chip/blob/v1.6/src/main/scala/rocket/BTB.scala">rocket-chip v1.6 <code>rocket/BTB.scala</code></a></strong>：<code>BTBParams</code> 預設 28 格 BTB、6 格 RAS，並附 BHT。說明 Rocket 在抓指令階段就能預測跳轉目標，和 model 的 <code>--bp bht</code>（IF 有 BTB + BHT）同類。</li>
+<li><strong>perf model</strong> <code>--bp bht</code> 的 gemm 區段 = 242,168；實測 Rocket = 413,330（Item 12 <code>results.csv</code>）。</li>
+</ul>
+<p><strong>詳細說明</strong></p>
+<ol>
+<li><strong>算式</strong>：242,168 + 5.35 × 32,768 = 242,168 + 175,309 = 417,476（取整）；417,476 ÷ 413,330 − 1 = +1.0%。model 的 <code>--mul-cycles</code> 只吃整數，5.35 是 <code>--mul-cycles 4</code>（406,008）與 <code>5</code>（438,776）之間的線性內插。</li>
+<li><strong>為什麼算證據</strong>：5.35 來自微基準，不是拿 GEMM 去湊的；用在沒看過的 GEMM 上誤差 1%。</li>
+<li><strong>要主動講的限制</strong>：兩個誤差方向相反，可能互相抵消。一是 5.35 可能含約 0.35 的抓指令成本（偏高）；二是 <code>bht</code> 假設猜對的 taken 完全沒有 bubble，Rocket 實際可能有（偏低）。所以 +1.0% 證明「乘法器 + 前端」這組解釋說得通，不證明各自的大小都精確。</li>
+<li><strong>怎麼驗證</strong>：對 8 個 workload 都做同樣的重建；若只有 GEMM 對得上，就是巧合。</li>
+</ol>
+<h2>7. CVA6 的上下界與「前端把 bubble 藏起來」</h2>
+<blockquote>
+<p>「CVA6 則落在上下界之間：只加分支預測就已經低於 CVA6，再加 MUL 延遲又高出 13%，表示 CVA6 的前端很可能把 taken bubble 和 MUL stall 重疊掉（前後端之間有指令佇列）。」 ——Item 12 檢查頁，〈用自己的 perf model 重建三顆核心〉的圖說</p>
+</blockquote>
+<p><strong>判定</strong>：「前後端之間有指令佇列」有 RTL 支持；「重疊」是推測。<strong>「落在上下界之間」這句是錯的，要更正</strong>：CVA6 實測 277,570 比下界 283,128 還低 2%。</p>
+<p><strong>來源</strong></p>
+<ul>
+<li><strong>Item 12 <code>results.csv</code></strong>：CVA6 GEMM 32³ = 277,570；MUL 微基準 32 個 80、128 個 296（不相依 79 / 295）。</li>
+<li><strong>perf model</strong>：<code>--bp cva6</code> 約 273,907（整程式相減推得，見 <a href="item12.html#numbers">Item 12 檢查頁的附錄</a>）；<code>--bp bht</code> 242,168。</li>
+<li><strong><a href="https://github.com/openhwgroup/cva6/blob/master/core/frontend/instr_queue.sv">CVA6 RTL <code>core/frontend/instr_queue.sv</code></a></strong>（main，commit 0087380）：前端有一個深度為 <code>INSTR_QUEUE_FIFO_DEPTH</code> 的指令佇列。支持「前後端之間有指令佇列」。</li>
+<li><strong><a href="https://github.com/ThalesSiliconSecurity/cva6-perf-model">Thales cva6-perf-model <code>model.py</code></a></strong>：有 <code>IqLen</code> 類別模擬指令佇列長度，分支在 issue 後第 6 個 cycle 解出（<code>issue_cycle + 6</code>），說明 CVA6 的前端與後端是分開推進的。</li>
+</ul>
+<p><strong>詳細說明</strong></p>
+<ol>
+<li><strong>上下界怎麼算</strong>：上界 = cva6 模式 + 每個 MUL 多 1.25 = 273,907 + 40,960 = 314,867（+13.4%），假設分支 bubble 與 MUL stall 直接相加。下界 = bht（0 bubble）+ 40,960 = 283,128（+2.0%），假設分支 bubble 全被藏起來。1.25 = (296 − 80) ÷ 96 − 1。</li>
+<li><strong>為什麼實測比下界還低</strong>：最可能是 1.25 本身偏高。CVA6 的乘法器有管線（第 9 項），不相依的 MUL 應該快很多，實測卻幾乎一樣（296 對 295），表示 2.25 主要不是乘法器，而是直線程式抓新指令的 I-cache refill。GEMM 內迴圈一直命中 I-cache，不會付這項成本。</li>
+<li><strong>重疊假設</strong>：指令佇列讓前端在後端卡住時繼續抓指令，分支 bubble 可能被藏在 MUL stall 後面。這是另一個讓實測偏低的原因，還沒分開。</li>
+<li><strong>怎麼驗證</strong>：拿 CVA6 的 RVFI commit trace 或跑 Thales 的 model，分開 MUL 與分支各佔多少；或把微基準改成暖機過的迴圈重量。</li>
+<li><strong>注意</strong>：Item 12 跑的 CVA6 版本是未釘定的 main，上面引用的是 12/14 的 main，兩者可能不同。</li>
+</ol>
+<h2>8. CVA6 關掉 BHT 結果不變</h2>
+<blockquote>
+<p>「CVA6 report 裡「BHT 關掉結果不變」也說得通：Thales 的 CVA6 perf model 顯示 BHT 查不到時退回「往回跳就猜 taken」的靜態預測，對迴圈幾乎一樣準。」 ——Item 12 檢查頁，〈用自己的 perf model 重建三顆核心〉第二張表的圖說</p>
+</blockquote>
+<p><strong>判定</strong>：有來源支持（Thales model 與 CVA6 RTL 都是這樣寫）。</p>
+<p><strong>來源</strong></p>
+<ul>
+<li><strong><a href="https://github.com/ThalesSiliconSecurity/cva6-perf-model">Thales cva6-perf-model <code>model.py</code></a> 的 <code>predict_branch</code></strong>：BHT 有效時用 BHT 的 2-bit 計數器；沒有有效 entry 時回傳 <code>instr.offset() &gt;&gt; 31 != 0</code>，也就是位移為負（往回跳）就猜 taken。</li>
+<li><strong><a href="https://github.com/openhwgroup/cva6/blob/master/core/frontend/frontend_bp.sv">CVA6 RTL <code>core/frontend/frontend_bp.sv</code></a></strong>（main，commit 0087380）：檔頭註解寫「with no valid BHT entry, backward branches are taken」，第 184–186 行是對應的邏輯。</li>
+<li><strong>Item 14 REPORT</strong>：Own 在 GEMM 32³ 上 btfn 與 cva6（BHT 256 格）的方向正確率都是 97.0%。</li>
+</ul>
+<p><strong>詳細說明</strong></p>
+<ol>
+<li>GEMM 只有迴圈尾端往回跳的分支，「往回跳就猜 taken」只會在迴圈最後一次猜錯。BHT 能多學到的東西很少，所以關掉 BHT 幾乎不變。</li>
+<li>Own 自己的資料也一樣：btfn 與 cva6 都是 97.0%。BHT 只在分支跟資料有關的地方有幫助（MobileNet depthwise 70.8% → 80.8%）。</li>
+<li><strong>限制</strong>：引用的 CVA6 RTL 是 12/14 的 main；Item 12 用的版本未釘定，理論上可能不同。</li>
+</ol>
+<h2>9. CVA6 的乘法器「切成 2 級管線」</h2>
+<blockquote>
+<p>「CVA6 的折衷是把乘法器切成 2 級管線（Thales 模型 MUL duration = 2），每個 MUL 只多約 1 cycle、cycle 也不必拉長。」 ——Item 12 檢查頁，〈PPA〉段最後一段</p>
+</blockquote>
+<p><strong>判定</strong>：<strong>要更正</strong>。「每個 MUL 多 1 cycle」有來源支持；「切成 2 級、cycle 不必拉長」和 CVA6 的 RTL 不符。</p>
+<p><strong>來源</strong></p>
+<ul>
+<li><strong><a href="https://github.com/ThalesSiliconSecurity/cva6-perf-model">Thales cva6-perf-model <code>model.py</code></a></strong>：<code>if instr.is_muldiv(): duration = 2</code>，乘除法結果 2 個 cycle 後才能用。支持「比 ALU 多 1 cycle」。</li>
+<li><strong><a href="https://github.com/openhwgroup/cva6/blob/master/core/multiplier.sv">CVA6 RTL <code>core/multiplier.sv</code></a></strong>（main，commit 0087380）：乘法本身是一個組合乘法 <code>mult_result_d = operand_a * operand_b</code>，註解寫「single stage version」；後面接一個「Output pipeline register」<code>mult_result_q</code>，結果選擇 <code>result_o</code> 是從這個暫存器之後做的。</li>
+</ul>
+<p><strong>詳細說明</strong></p>
+<ol>
+<li><strong>CVA6 實際的做法</strong>：乘法仍在一個 cycle 內完成，只是結果多打一拍。和 Own 的差別在於乘法器前後的邏輯：Own 是「forwarding mux → 乘法器 → 結果 mux → EX/MEM」全在一拍；CVA6 把結果選擇與後續寫回移到下一拍，那一拍只剩乘法器本身。</li>
+<li><strong>所以「cycle 不必拉長」不成立</strong>：CVA6 的週期仍要容納一個完整的組合乘法器，只是沒有串上前後的 mux。合成時也可以用 retiming 把輸出暫存器推進乘法器裡，但這是合成流程的選擇，RTL 本身沒有切。</li>
+<li><strong>建議改寫</strong>：「CVA6 的乘法器結果多打一拍（輸出暫存器），每個相依 MUL 多 1 cycle；乘法本身仍在一拍內，但不再和 forwarding 與結果選擇串在一起。」</li>
+<li><strong>連帶影響</strong>：問答整理裡「改成 2 級管線乘法器、週期回到 1.399 ns、快 18%」也要標為未驗證；要真的切開乘法器才可能回到 1.399 ns。</li>
+</ol>
+<h2>10. 寫入策略重現 CVA6 的 8 KiB = 16 KiB</h2>
+<blockquote>
+<p>「Own 的 perf model 本來就有 --write wt --alloc nwa --wbuf N。把 Own 換成「寫穿、寫入不配置、4 格 write buffer」之後，CVA6 在 8 KiB 與 16 KiB 完全相同這個現象就在 Own 的模型裡重現了：C 不進 cache，A+B 剛好 8 KiB。」 ——Item 12 檢查頁，〈寫入策略與 GEMM 64³〉段</p>
+</blockquote>
+<p><strong>判定</strong>：有來源支持。原本是推測，12/14 查到 CVA6 設定檔確實是 write-through。</p>
+<p><strong>來源</strong></p>
+<ul>
+<li><strong>Item 12 <code>results.csv</code> 的 <code>capacity8k</code> 與 <code>workloads</code> 列</strong>：CVA6 GEMM 32³ 在 8 KiB 與 16 KiB 都是 277,570。</li>
+<li><strong><a href="https://github.com/openhwgroup/cva6/blob/master/config/target/profile_perf32_axi/rtl_cfg_pkg.sv">CVA6 <code>config/target/profile_perf32_axi/rtl_cfg_pkg.sv</code></a></strong>（main，commit 0087380）：<code>CacheWritePolicy: config_pkg::CACHE_WT</code>、<code>WtDcacheWbufDepth: 8</code>、<code>MemSubsystem: MEM_HPDCACHE_AXI</code>。說明 CVA6 的 D-cache 是寫穿、帶 8 格 write buffer。</li>
+<li><strong>Item 12 <code>CVA6/tools/prepare_aligned_target.py</code></strong>：只改 <code>SuperscalarEn</code>、<code>NrCommitPorts</code>、cache 大小、路數與 line 寬度，沒有改 <code>CacheWritePolicy</code>，所以 Item 12 的 CVA6 仍是寫穿。</li>
+<li><strong>perf model</strong>：<code>--bp bht</code> 在 16 / 8 / 4 KiB 是 242,168 / 245,492 / 408,273（write-allocate）；加 <code>--write wt --alloc nwa --wbuf 4</code> 後是 242,171 / 242,171 / 355,209。</li>
+</ul>
+<p><strong>詳細說明</strong></p>
+<ol>
+<li><strong>為什麼 8 KiB = 16 KiB</strong>：GEMM 32³ 的 A、B、C 各 32 × 32 × 4 bytes = 4 KiB。寫穿且寫入不配置時，只寫不讀的 C 不會進 cache，cache 只需放 A + B = 8 KiB，所以 8 KiB 就夠。Own 是 write-allocate，C 也會進 cache，8 KiB 放不下 12 KiB。</li>
+<li><strong>model 重現了這個現象</strong>：加寫穿不配置後，8 KiB 與 16 KiB 都是 242,171。</li>
+<li><strong>還要注意的差異</strong>：寫穿是否「寫入不配置」，設定檔沒有直接寫；是從 8 KiB = 16 KiB 的結果反推。model 的 write buffer 用 4 格，CVA6 是 8 格。引用的設定檔是 12/14 的 main。</li>
+</ol>
+<h2>11. GEMM 64³：寫入策略解釋約一半差距</h2>
+<blockquote>
+<p>「矩陣變大後 A+B+C 遠超過 16 KiB。分支預測與 MUL 之外，寫入策略解釋了大約一半的剩餘差距；記憶體延遲降到 1 之後還差 4.7%……」 ——Item 12 檢查頁，〈寫入策略與 GEMM 64³〉段的圖說</p>
+</blockquote>
+<p><strong>判定</strong>：推算。「一半」是算術結果，但建在「每個 MUL 多 1」與 bht 前端這兩個假設上。</p>
+<p><strong>來源</strong></p>
+<ul>
+<li><strong>Item 12 <code>results.csv</code></strong>：GEMM 64³ 的 Own 3,150,892、CVA6 2,332,127。</li>
+<li><strong>Item 12 REPORT 診斷表 gemm_64 列</strong>：Own 25,393 次 D$ miss、mem stall 762,593 cycles、分支 flush 524,286。</li>
+<li><strong>perf model</strong>（<code>--bp bht</code>）：GEMM 64³ 2,634,937；加寫穿不配置 2,344,745；再加 <code>--mem-lat 1</code> 2,180,537。</li>
+</ul>
+<p><strong>詳細說明</strong></p>
+<ol>
+<li><strong>算式</strong>：model 三個值各加 64³ = 262,144（每個 MUL 多 1），得 2,897,081 / 2,606,889 / 2,442,681，對 CVA6 分別多 24% / 11.8% / 4.7%。</li>
+<li><strong>「一半」怎麼來</strong>：差距從 2,897,081 − 2,332,127 = 564,954 降到 2,606,889 − 2,332,127 = 274,762，少了 290,192，約 51%。</li>
+<li><strong>假設與限制</strong>：「每個 MUL 多 1」來自 Thales model，而微基準的 1.25 可能偏高（第 7 項）；bht 假設分支沒有 bubble；CVA6 的 line 寬度、記憶體延遲與 Own 的 L = 10 不同，Item 12 report 沒寫 CVA6 的延遲。所以「一半」是量級，不是精確值。</li>
+<li><strong>更正紀錄</strong>：12/14 前網頁寫 Own 的 mem stall 769,300、分支 flush 約 532k，那是 model 整個程式的數字；已改成 report 的 kernel 區間計數 762,593 與 524,286。</li>
+</ol>
+<h2>12. Thales 用 perf model 評估 dual-issue：+40% CoreMark/MHz</h2>
+<blockquote>
+<p>「Thales 團隊在 perf model 先試 dual-issue，CoreMark/MHz 約 +40%，面積與功耗也跟著上升，這就是「先用模型算 cycle，再用 PPA 決定值不值得」。」 ——Item 12 檢查頁，〈PPA〉段最後一段</p>
+</blockquote>
+<p><strong>判定</strong>：有來源支持。</p>
+<p><strong>來源</strong></p>
+<ul>
+<li><strong><a href="https://riscv.org/blog/using-a-performance-model-to-implement-a-superscalar-cva6/">RISC-V International 部落格：Using a Performance Model to Implement a Superscalar CVA6</a></strong>：Thales 團隊寫的文章。文中說他們的 Python cycle-based model 在 CoreMark 上準確度 99.2%，用它在做 dual-issue RTL 前先找效能問題；結果是 CoreMark/MHz +40%，功耗 +7%、面積 +11%。</li>
+<li><strong><a href="https://github.com/ThalesSiliconSecurity/cva6-perf-model">ThalesSiliconSecurity/cva6-perf-model</a></strong>：那個 model 的原始碼（<code>model.py</code>），讀入指令 trace 後逐 cycle 推算。</li>
+<li><strong><a href="https://arxiv.org/abs/2410.01442">Allart et al., arXiv:2410.01442</a></strong>：同一個工作的論文版。</li>
+<li><strong>Item 12 REPORT 第 6 節</strong>：隊上自己跑的 CVA6 寬度實驗，GEMM 32³ 從單發射 277,570 降到雙發射 210,218 cycles（−24.26%）。</li>
+</ul>
+<p><strong>詳細說明</strong></p>
+<ol>
+<li>引用這個例子是為了說明流程：先用 model 算 cycle 的好處，再用面積與功耗判斷值不值得。我們的 Item 11 / 12 / 14 想走同一套流程。</li>
+<li>網頁原文只寫「上升」，可以補上數字：功耗 +7%、面積 +11%。</li>
+<li><strong>注意</strong>：Item 12 的主要比較是把 CVA6 設成單發射（REPORT 開頭「Unless stated otherwise, CVA6 uses single issue / single commit」），所以本頁的 277,570 是單發射的數字，和 Own 可以直接比。</li>
+</ol>
+<h2>13. Own 用理想化假設換到低 cycle 數</h2>
+<blockquote>
+<p>「這些是為了跑到高時脈、可以真的下線而做的取捨；Own 用理想化的單週期乘法與記憶體換到低 cycle 數，但時脈跑不到同樣高，cycle 少不等於比較快。」 ——Item 12 檢查頁，〈先回答三個問題〉第三題</p>
+</blockquote>
+<p><strong>判定</strong>：三個「理想化」都有 Own RTL 支持；「時脈跑不到同樣高」是推算（第 2、3 項）。</p>
+<p><strong>來源</strong></p>
+<ul>
+<li><strong>Own <code>rtl/src/muldiv.sv</code></strong>：MUL 是 33×33 組合乘法，結果當拍送回 EX。STA 最慢路徑就經過它（1.885 ns）。</li>
+<li><strong>Own <code>rtl/src/imem.sv</code></strong>：<code>assign rdata_a = mem[addr_a[...]]</code>，指令記憶體是組合讀取，IF 當拍拿到指令，沒有 I-cache miss。實際晶片的 SRAM 是同步讀取，需要額外一拍或更長的週期。</li>
+<li><strong>Own <code>rtl/cache/dcache.sv</code></strong>：<code>cpu_ready = cpu_req &amp;&amp; hit</code> 與 <code>cpu_rdata = data_a[...]</code> 寫在同一個 <code>always_comb</code> 裡，cache hit 在同一拍完成 tag 比對與讀資料。STA 的第三慢路徑（1.801 ns）就是這條。</li>
+<li><strong>Item 12 REPORT</strong>：Rocket 與 CVA6 都有真實的 I-cache，微基準裡可以看到冷 miss（例：Rocket load-use gap0 → gap1 多 64 條指令卻多 200 cycles）。</li>
+</ul>
+<p><strong>詳細說明</strong></p>
+<ol>
+<li>這三個設計讓 Own 的 cycle 數少：乘法不用等、抓指令不會 miss、cache hit 不多花一拍。代價是都把很長的邏輯塞進一個 cycle。</li>
+<li>「時脈跑不到同樣高」的證據是整顆 STA：乘法與 cache hit 路徑就是最慢的幾條（1.885、1.801 ns）。Rocket 的實際週期沒有用同一套流程量，所以只能說「不一定比較快」，並用 1.39 ns 門檻表示（第 2 項）。</li>
+<li>指令記憶體不在合成範圍內，所以「IF 同週期讀指令」的時間沒算進 1.885 ns，這也是 1.885 ns 為下限的原因之一。</li>
+</ol></main>
+<footer class="wrap">Generated by <code>scripts/build_teacher_questions.py</code> in the course repo. Results only.</footer>
+</body>
+</html>
