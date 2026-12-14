@@ -1,0 +1,306 @@
+<!DOCTYPE html>
+<html lang="zh-Hant">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Item 11 + 12 + 14：怎麼整合成一個完整的團隊專案 — 肝功能退化</title>
+<link href="https://fonts.googleapis.com/css2?family=IBM+Plex+Mono:wght@400;500&family=IBM+Plex+Sans+Condensed:wght@500;600;700&family=IBM+Plex+Sans:wght@400;500;600&display=swap" rel="stylesheet">
+<style>
+:root { --paper:#e9edf1; --grid:#d8dee5; --panel:#fff; --ink:#15212e; --muted:#566577; --trace:#2350c8;
+  --pass:#0b7a5e; --fail:#b3261e; --block:#9a6a00; --hold:#6b4fbb; --rule:#c9d1da;
+  --cond:"IBM Plex Sans Condensed","Arial Narrow",sans-serif; --sans:"IBM Plex Sans","PingFang TC","Noto Sans TC",system-ui,sans-serif;
+  --mono:"IBM Plex Mono",ui-monospace,monospace; }
+* { box-sizing:border-box; }
+body { margin:0; color:var(--ink); font:17px/1.65 var(--sans); background-color:var(--paper);
+  background-image:linear-gradient(var(--grid) 1px,transparent 1px),linear-gradient(90deg,var(--grid) 1px,transparent 1px);
+  background-size:24px 24px; }
+a { color:var(--trace); }
+.wrap { max-width:1120px; margin:0 auto; padding:0 24px; }
+.prose { max-width:70ch; }
+nav.top { padding-top:24px; font-size:15px; }
+header.hero { padding-top:40px; padding-bottom:12px; }
+.hero h1 { font:700 clamp(34px,5.2vw,60px)/1.05 var(--cond); margin:0 0 18px; max-width:20ch; }
+.hero p.lede { font-size:19px; color:var(--muted); margin:0; max-width:62ch; }
+section { padding-top:48px; }
+h2 { font:600 30px/1.15 var(--cond); margin:0 0 12px; }
+h3 { font:600 19px/1.3 var(--sans); margin:0 0 6px; }
+.panel { background:var(--panel); border:1px solid var(--rule); border-radius:6px; padding:18px 20px; margin:16px 0; }
+.qa dt { font-weight:600; margin-top:14px; }
+.qa dd { margin:4px 0 0; }
+.tbl { overflow-x:auto; margin:14px 0; }
+table { border-collapse:collapse; background:var(--panel); border:1px solid var(--rule); min-width:640px; width:100%; font-size:15px; }
+th,td { text-align:left; padding:8px 12px; border-bottom:1px solid var(--rule); vertical-align:top; }
+th { font:600 14px var(--sans); color:var(--muted); background:#f5f7f9; }
+table.num2 td:nth-child(2), table.num3 td:nth-child(3) { font-family:var(--mono); white-space:nowrap; text-align:right; }
+.scope { background:var(--panel); border:1px solid var(--rule); border-radius:6px; padding:14px; overflow-x:auto; margin:14px 0; }
+.scope svg { display:block; min-width:900px; width:100%; height:auto; }
+.caption { font-size:14px; color:var(--muted); }
+ol.errs { list-style:none; padding:0; margin:0; counter-reset:e; }
+ol.errs li { background:var(--panel); border:1px solid var(--rule); border-radius:6px; padding:14px 18px 6px; margin:12px 0; position:relative; }
+ol.errs li h3::before { counter-increment:e; content:counter(e) ". "; color:var(--muted); }
+ol.errs p { margin:4px 0 10px; }
+p.fix { color:#24394f; }
+.sev { float:right; font:600 13px var(--sans); padding:1px 10px; border-radius:10px; }
+.sev-h { background:#f3e3e1; color:var(--fail); } .sev-m { background:#f6ecd6; color:var(--block); } .sev-l { background:#e3f0ea; color:var(--pass); }
+code { font-family:var(--mono); font-size:0.92em; }
+.key { border-left:4px solid var(--trace); }
+footer { padding:48px 0 64px; color:var(--muted); font-size:14px; }
+
+main.doc { max-width: 960px; }
+main.doc h1 { font:700 clamp(30px,4.2vw,48px)/1.1 var(--cond); margin:40px 0 16px; }
+main.doc h2 { margin-top:48px; padding-top:12px; border-top:1px solid var(--rule); }
+main.doc h3 { margin-top:28px; }
+main.doc blockquote { margin:12px 0; padding:12px 16px; background:var(--panel); border-left:4px solid var(--block); border-radius:0 6px 6px 0; color:#24394f; }
+main.doc li { margin:4px 0; }
+main.doc table { min-width:0; }
+main.doc pre { background:var(--panel); border:1px solid var(--rule); border-radius:6px; padding:12px 16px; overflow-x:auto; font-size:13.5px; line-height:1.5; }
+main.doc .toc { background:var(--panel); border:1px solid var(--rule); border-radius:6px; padding:8px 20px; margin:16px 0 24px; }
+main.doc .toc ul { margin:4px 0; padding-left:20px; }
+nav.notes { display:flex; flex-wrap:wrap; gap:8px; margin:12px 0 0; }
+nav.notes a { padding:4px 10px; border:1px solid var(--rule); border-radius:999px; text-decoration:none; }
+nav.notes a.here { background:var(--block); color:#fff; border-color:var(--block); }
+</style>
+</head>
+<body>
+<nav class="wrap top"><a href="index.html">← 回到 RISC-V AI Engineering Platform</a> · <a href="item12.html">Item 12 檢查</a> · <a href="team-plan.html">團隊專案執行方式</a> · <a href="teacher-questions.html">老師質疑的原文與來源</a></nav>
+<nav class="wrap notes"><a href="design-integration.html" class="here">整合成團隊專案</a><a href="design-item11.html">Item 11 Performance model</a><a href="design-item12.html">Item 12 開源核心比較</a><a href="design-item14.html">Item 14 Branch prediction</a></nav>
+<main class="wrap doc"><h1 id="item-11-12-14">Item 11 + 12 + 14：怎麼整合成一個完整的團隊專案 — 肝功能退化</h1>
+<div class="toc">
+<ul>
+<li><a href="#_1">一句話</a></li>
+<li><a href="#_2">整體流程</a></li>
+<li><a href="#_3">三個項目共用的介面</a></li>
+<li><a href="#gemm-323">同一個 GEMM 32³，為什麼各頁的數字不一樣</a></li>
+<li><a href="#_4">兩個完整的循環例子</a><ul>
+<li><a href="#1">例 1：分支預測（做了）</a></li>
+<li><a href="#2hazard-a-store-data-forwarding">例 2：Hazard A store-data forwarding（決定不做）</a></li>
+</ul>
+</li>
+<li><a href="#_5">時間軸</a></li>
+<li><a href="#_6">分工</a></li>
+<li><a href="#_7">整合後還沒解決的事（誠實列出）</a></li>
+<li><a href="#_8">相關頁面</a></li>
+</ul>
+</div>
+<h2 id="_1">一句話</h2>
+<p>三個選做項目不是三份各自獨立的作業，而是同一個工程循環的三個角色：</p>
+<table>
+<thead>
+<tr>
+<th>項目</th>
+<th>在循環裡的角色</th>
+<th>回答的問題</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td>Item 11 Performance model</td>
+<td><strong>量尺</strong>：已驗證、跑得快、能換零件</td>
+<td>「如果改成這樣，會差幾個 cycle？為什麼？」</td>
+</tr>
+<tr>
+<td>Item 12 開源核心比較</td>
+<td><strong>找問題</strong>：和外界的成熟設計比</td>
+<td>「別人哪裡比我們好，差在哪個零件？」</td>
+</tr>
+<tr>
+<td>Item 14 Branch prediction</td>
+<td><strong>解問題</strong>：把 model 選出來的改動做進 RTL</td>
+<td>「做了之後，實際拿回多少？」</td>
+</tr>
+</tbody>
+</table>
+<p>量尺必須先被驗證，另外兩個項目的推論才站得住。所以順序是 11 → 14 → 12，最後再回到 11 產生下一輪的候選改動。</p>
+<h2 id="_2">整體流程</h2>
+<pre><code> M8 / M12 cycle breakdown（必做項目）
+   │  分支 flush 佔約兩成、GEMM 64³ 在 4 KiB cache 時記憶體 stall 佔 74.7%
+   ▼
+ Item 11：performance model ───────── 驗證：每個計數器都和 RTL 相同（913、844、828 次）
+   │  換零件做 what-if（DESIGN_SPACE.md）
+   │    ├─ btfn / bht / perfect  → GEMM 可拿回 1.11×~1.28×
+   │    ├─ store-data forwarding → 0 cycle → 不做（Hazard A）
+   │    └─ 寫入策略、cache 形狀、記憶體延遲
+   ▼
+ Item 14：把 btfn + BHT + RAS 做進 RTL（參數名和 model 相同）
+   │  驗證：bp suite 490 / 490、m12 cva6 828 / 828、riscv-tests 58 / 58、端到端 golden
+   │  結果：GEMM 1.112×、MobileNet 1.095×、ResNet18 1.035×
+   │  上限檢查：perfect 拿回的 cycle = breakdown 的分支 flush（差 2 拍）
+   ▼
+ Item 12：和 Rocket / CVA6 比同一個 kernel.o
+   │  精確的帳：差距全在「沒 retire 的 cycle」
+   │  用 model 換零件重建：
+   │    ├─ CVA6 ≈ Own + cva6 前端（−1.3%）  → 差在分支，和 Item 14 的結論一致
+   │    └─ Rocket ≈ Own + BTB + MUL 多 5~5.35 拍（−1.8%~+1.0%）
+   ▼
+ 下一輪候選（全部先在 model 上量）：BTB、write buffer、把 lw 提早排程
+</code></pre>
+<h2 id="_3">三個項目共用的介面</h2>
+<p>整合的關鍵是三邊講<strong>同一種語言</strong>，數字才能直接互相引用：</p>
+<table>
+<thead>
+<tr>
+<th>介面</th>
+<th>內容</th>
+<th>誰用</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td>同一個 ELF</td>
+<td>RTL 與 model 跑同一個檔案；Item 12 三顆核心連結同一個 <code>kernel.o</code></td>
+<td>11、12、14</td>
+</tr>
+<tr>
+<td><code>stats.json</code> 的鍵</td>
+<td><code>cycles</code>、<code>instret</code>、<code>redirects</code>、<code>id_redirects</code>、<code>mem_stall_cycles</code>、<code>dcache_*</code>… RTL testbench 與 model 同名</td>
+<td>11.3 逐鍵比對；14 的報告直接讀</td>
+</tr>
+<tr>
+<td><code>rtl/bp_config.json</code></td>
+<td><code>mode</code> / <code>bht_entries</code> / <code>ras_depth</code>，和 model 的 <code>--bp</code> / <code>--bht</code> / <code>--ras</code> 同名</td>
+<td>14 的 RTL、11 的 <code>bp</code> suite</td>
+</tr>
+<tr>
+<td><code>cache_config.json</code></td>
+<td>grader 改這個檔，RTL 與 model 都讀</td>
+<td>必做 M12、11</td>
+</tr>
+<tr>
+<td><code>validate_vs_rtl.py</code></td>
+<td>同一支腳本：<code>m12</code>、<code>random</code>、<code>bp</code> suite</td>
+<td>11.3、14.2</td>
+</tr>
+<tr>
+<td>commit log 7 欄</td>
+<td>RTL、ISA sim、model 同格式</td>
+<td>lockstep、11.3</td>
+</tr>
+</tbody>
+</table>
+<h2 id="gemm-323">同一個 GEMM 32³，為什麼各頁的數字不一樣</h2>
+<p>這是最容易被追問的地方。數字不同，是因為<strong>量測定義不同</strong>，不是互相矛盾：</p>
+<table>
+<thead>
+<tr>
+<th>出現在</th>
+<th style="text-align: right;">數字</th>
+<th>seed</th>
+<th>cache</th>
+<th>量測區間</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td>Item 11 DESIGN_SPACE（M8）</td>
+<td style="text-align: right;">308,421</td>
+<td>6</td>
+<td>無（1 拍 SRAM）</td>
+<td>reset → halt commit</td>
+</tr>
+<tr>
+<td>Item 14 baseline</td>
+<td style="text-align: right;">313,465</td>
+<td>6</td>
+<td>64 KiB / 64 B / 4-way</td>
+<td>reset → halt commit</td>
+</tr>
+<tr>
+<td>Item 11.1 範例（GCC 13 重編）</td>
+<td style="text-align: right;">313,466</td>
+<td>6</td>
+<td>64 KiB / 64 B / 4-way</td>
+<td>reset → halt commit</td>
+</tr>
+<tr>
+<td>Item 12 Own</td>
+<td style="text-align: right;">305,579</td>
+<td>2</td>
+<td>16 KiB / 64 B / 4-way</td>
+<td>kernel 第一條 retire → <code>ret</code></td>
+</tr>
+<tr>
+<td>Item 12 model 重建</td>
+<td style="text-align: right;">305,582</td>
+<td>2</td>
+<td>16 KiB / 64 B / 4-way</td>
+<td><code>--profile-region</code> 的 gemm 區間</td>
+</tr>
+</tbody>
+</table>
+<ul>
+<li>313,465 vs 313,466：GCC 12 和 GCC 13 編出的程式碼差 1 cycle。同一個 ELF 時，RTL 和 model 完全相同。</li>
+<li>305,579 vs 305,582：差 3 拍。RTL 數字用 retire trace 定區間，model 用函式符號的位址範圍定區間；推測是邊界定義不同，沒有逐拍確認。</li>
+</ul>
+<h2 id="_4">兩個完整的循環例子</h2>
+<h3 id="1">例 1：分支預測（做了）</h3>
+<ol>
+<li><strong>量測</strong>：M8 breakdown，GEMM 32³ 的分支 flush 67,592 拍，佔 21.6%。</li>
+<li><strong>在 model 比方案</strong>：<code>btfn</code> 1.11×、<code>bht</code>（有 BTB）1.27×、<code>perfect</code> 1.28×。conv3x3 上 <code>btfn</code> 只有 1.02×，所以需要 BHT。</li>
+<li><strong>選擇</strong>：做 <code>btfn</code> + BHT + RAS（沒有 BTB），和 CVA6 的設定一致，方便 Item 12 對照。</li>
+<li><strong>實作並驗證</strong>：490 / 490、828 / 828 相同，所以 RTL 拿到的就是 model 預測的。</li>
+<li><strong>對照上限</strong>：<code>perfect</code> 拿回 67,590，<code>cva6</code> 拿回 31,676（46.9%）。剩下約 3.5 萬拍是沒有 BTB 的 ID bubble。</li>
+<li><strong>和外界比</strong>：Item 12 確認 CVA6 比 Own 快的主因就是這件事：CVA6 的 BHT 關掉 cycle 不變，用 model 換成 cva6 前端可以重建（−1.3%）。</li>
+<li><strong>下一輪</strong>：BTB 在 model 上預測 GEMM 32³ 可從 281,789 降到 248,005（再 1.14×），但面積與時序未知，要先合成評估。</li>
+</ol>
+<h3 id="2hazard-a-store-data-forwarding">例 2：Hazard A store-data forwarding（決定不做）</h3>
+<ol>
+<li><strong>想法</strong>：<code>lw x5; sw x5</code> 的 store 只需要 x5 當資料，可以加一條 MEM/WB → MEM 的路徑省掉 load-use stall。</li>
+<li><strong>老師的回饋</strong>：model 是用來比較方案，不是先決定要改、再用 model 證明它。</li>
+<li><strong>在 model 比</strong>：<code>--store-data-fwd</code> 在所有 GEMM 與 operator 上省 0 cycle，只有 riscv-tests 的 <code>ld_st</code> 省 48。</li>
+<li><strong>根因</strong>：真正的 load-use stall（conv3x3 50,176、dw 6,272）來自 <code>lw</code> 緊接 <code>mul</code>，這是算術相依，任何 forwarding 都救不了。</li>
+<li><strong>結論</strong>：不改 RTL；要改的是軟體排程（把 load 提早）。</li>
+</ol>
+<p>這個例子對整合的意義是：<strong>model 讓團隊知道什麼不該做</strong>，省下 RTL 修改、驗證與時序風險。</p>
+<h2 id="_5">時間軸</h2>
+<table>
+<thead>
+<tr>
+<th>日期</th>
+<th>事件</th>
+<th>檔案</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td>11/02</td>
+<td>model 完成；913 / 913；設計空間探索；速度階梯</td>
+<td><code>CORRELATION.md</code>、<code>DESIGN_SPACE.md</code>、<code>SPEED.md</code></td>
+</tr>
+<tr>
+<td>11/15</td>
+<td>團隊合併 M12（<code>f2ab03a</code>）後，對正式 RTL 844 / 844</td>
+<td><code>VALIDATION.md</code></td>
+</tr>
+<tr>
+<td>11/27</td>
+<td>Item 14 三個 stage 完成；<code>bp</code> 490 / 490；<code>m12</code> nt 與 cva6 各 828 / 828</td>
+<td><code>VALIDATION_bp.md</code>、<code>VALIDATION_m12_*.md</code></td>
+</tr>
+<tr>
+<td>12 月</td>
+<td>Item 12 三核心矩陣完成；用 model 重建 CVA6 / Rocket</td>
+<td><code>optional/vs_opensource/REPORT.md</code></td>
+</tr>
+</tbody>
+</table>
+<h2 id="_6">分工</h2>
+<p>✍️ 請填實際分工（誰負責 model、誰負責 RTL 預測器、誰負責開源核心環境）。檢核指南會問：「你在這個專案裡扮演什麼角色？」每個人至少要能講清楚自己負責的那一段，以及它和另外兩段怎麼接。</p>
+<h2 id="_7">整合後還沒解決的事（誠實列出）</h2>
+<ul>
+<li>Item 12 用到的 <code>--mul-cycles</code>、<code>--profile-region</code> 只在個人分支，還沒合併進團隊 repo，所以 Item 12 的重建目前無法從團隊 repo 直接重現。</li>
+<li><code>optional/perf_model/README.md</code> 還把 <code>btfn</code> 寫成「model only」，Item 14 之後 RTL 已經有了，需要更新。</li>
+<li>Item 12 只重建了 GEMM 32³；MobileNet / ResNet18 operator 只有精確的帳，沒有歸因。</li>
+<li>沒有任何一項量了面積或頻率。Own 的最慢路徑在乘法器（約 1.885 ns），而 Rocket 正是用多 cycle 的乘法換頻率。「cycle 少」不能直接推到「比較快」。</li>
+</ul>
+<h2 id="_8">相關頁面</h2>
+<ul>
+<li><a href="design-item11.html">Item 11 Performance model design note</a></li>
+<li><a href="design-item12.html">Item 12 開源核心比較 design note</a></li>
+<li><a href="design-item14.html">Item 14 Branch prediction design note</a></li>
+<li><a href="team-plan.html">團隊專案執行方式（週報版）</a></li>
+<li><a href="item12.html">Item 12 檢查頁：每個數字的推導</a></li>
+<li><a href="teacher-questions.html">老師質疑的原文、來源與說明</a></li>
+</ul></main>
+<footer class="wrap">Generated by <code>scripts/build_design_notes.py</code> in the course repo. Results only; paths refer to the team's private repository.</footer>
+</body>
+</html>

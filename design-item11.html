@@ -1,0 +1,735 @@
+<!DOCTYPE html>
+<html lang="zh-Hant">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Optional #2 -- Performance model Design Note — 肝功能退化</title>
+<link href="https://fonts.googleapis.com/css2?family=IBM+Plex+Mono:wght@400;500&family=IBM+Plex+Sans+Condensed:wght@500;600;700&family=IBM+Plex+Sans:wght@400;500;600&display=swap" rel="stylesheet">
+<style>
+:root { --paper:#e9edf1; --grid:#d8dee5; --panel:#fff; --ink:#15212e; --muted:#566577; --trace:#2350c8;
+  --pass:#0b7a5e; --fail:#b3261e; --block:#9a6a00; --hold:#6b4fbb; --rule:#c9d1da;
+  --cond:"IBM Plex Sans Condensed","Arial Narrow",sans-serif; --sans:"IBM Plex Sans","PingFang TC","Noto Sans TC",system-ui,sans-serif;
+  --mono:"IBM Plex Mono",ui-monospace,monospace; }
+* { box-sizing:border-box; }
+body { margin:0; color:var(--ink); font:17px/1.65 var(--sans); background-color:var(--paper);
+  background-image:linear-gradient(var(--grid) 1px,transparent 1px),linear-gradient(90deg,var(--grid) 1px,transparent 1px);
+  background-size:24px 24px; }
+a { color:var(--trace); }
+.wrap { max-width:1120px; margin:0 auto; padding:0 24px; }
+.prose { max-width:70ch; }
+nav.top { padding-top:24px; font-size:15px; }
+header.hero { padding-top:40px; padding-bottom:12px; }
+.hero h1 { font:700 clamp(34px,5.2vw,60px)/1.05 var(--cond); margin:0 0 18px; max-width:20ch; }
+.hero p.lede { font-size:19px; color:var(--muted); margin:0; max-width:62ch; }
+section { padding-top:48px; }
+h2 { font:600 30px/1.15 var(--cond); margin:0 0 12px; }
+h3 { font:600 19px/1.3 var(--sans); margin:0 0 6px; }
+.panel { background:var(--panel); border:1px solid var(--rule); border-radius:6px; padding:18px 20px; margin:16px 0; }
+.qa dt { font-weight:600; margin-top:14px; }
+.qa dd { margin:4px 0 0; }
+.tbl { overflow-x:auto; margin:14px 0; }
+table { border-collapse:collapse; background:var(--panel); border:1px solid var(--rule); min-width:640px; width:100%; font-size:15px; }
+th,td { text-align:left; padding:8px 12px; border-bottom:1px solid var(--rule); vertical-align:top; }
+th { font:600 14px var(--sans); color:var(--muted); background:#f5f7f9; }
+table.num2 td:nth-child(2), table.num3 td:nth-child(3) { font-family:var(--mono); white-space:nowrap; text-align:right; }
+.scope { background:var(--panel); border:1px solid var(--rule); border-radius:6px; padding:14px; overflow-x:auto; margin:14px 0; }
+.scope svg { display:block; min-width:900px; width:100%; height:auto; }
+.caption { font-size:14px; color:var(--muted); }
+ol.errs { list-style:none; padding:0; margin:0; counter-reset:e; }
+ol.errs li { background:var(--panel); border:1px solid var(--rule); border-radius:6px; padding:14px 18px 6px; margin:12px 0; position:relative; }
+ol.errs li h3::before { counter-increment:e; content:counter(e) ". "; color:var(--muted); }
+ol.errs p { margin:4px 0 10px; }
+p.fix { color:#24394f; }
+.sev { float:right; font:600 13px var(--sans); padding:1px 10px; border-radius:10px; }
+.sev-h { background:#f3e3e1; color:var(--fail); } .sev-m { background:#f6ecd6; color:var(--block); } .sev-l { background:#e3f0ea; color:var(--pass); }
+code { font-family:var(--mono); font-size:0.92em; }
+.key { border-left:4px solid var(--trace); }
+footer { padding:48px 0 64px; color:var(--muted); font-size:14px; }
+
+main.doc { max-width: 960px; }
+main.doc h1 { font:700 clamp(30px,4.2vw,48px)/1.1 var(--cond); margin:40px 0 16px; }
+main.doc h2 { margin-top:48px; padding-top:12px; border-top:1px solid var(--rule); }
+main.doc h3 { margin-top:28px; }
+main.doc blockquote { margin:12px 0; padding:12px 16px; background:var(--panel); border-left:4px solid var(--block); border-radius:0 6px 6px 0; color:#24394f; }
+main.doc li { margin:4px 0; }
+main.doc table { min-width:0; }
+main.doc pre { background:var(--panel); border:1px solid var(--rule); border-radius:6px; padding:12px 16px; overflow-x:auto; font-size:13.5px; line-height:1.5; }
+main.doc .toc { background:var(--panel); border:1px solid var(--rule); border-radius:6px; padding:8px 20px; margin:16px 0 24px; }
+main.doc .toc ul { margin:4px 0; padding-left:20px; }
+nav.notes { display:flex; flex-wrap:wrap; gap:8px; margin:12px 0 0; }
+nav.notes a { padding:4px 10px; border:1px solid var(--rule); border-radius:999px; text-decoration:none; }
+nav.notes a.here { background:var(--block); color:#fff; border-color:var(--block); }
+</style>
+</head>
+<body>
+<nav class="wrap top"><a href="index.html">← 回到 RISC-V AI Engineering Platform</a> · <a href="item12.html">Item 12 檢查</a> · <a href="team-plan.html">團隊專案執行方式</a> · <a href="teacher-questions.html">老師質疑的原文與來源</a></nav>
+<nav class="wrap notes"><a href="design-integration.html">整合成團隊專案</a><a href="design-item11.html" class="here">Item 11 Performance model</a><a href="design-item12.html">Item 12 開源核心比較</a><a href="design-item14.html">Item 14 Branch prediction</a></nav>
+<main class="wrap doc"><h1 id="optional-2-performance-model-design-note">Optional #2 -- Performance model Design Note — 肝功能退化</h1>
+<div class="toc">
+<ul>
+<li><a href="#microarchitecture-diagram">Microarchitecture Diagram</a></li>
+<li><a href="#design-document">Design Document</a><ul>
+<li><a href="#1-model">1. 這個 model 是什麼、為什麼要有</a></li>
+<li><a href="#2-cycle-level">2. 為什麼是 cycle-level，不是公式</a></li>
+<li><a href="#3">3. 設計決策與取捨</a></li>
+<li><a href="#4">4. 在團隊專案裡的用途</a></li>
+<li><a href="#5">5. 限制</a></li>
+</ul>
+</li>
+<li><a href="#111-performance-model-report-cycle-count">項目 11.1 -- Performance model 建置完成，能 report cycle count</a><ul>
+<li><a href="#_1">怎麼跑</a></li>
+<li><a href="#gemm-323seed-6-cache-64-kib-64-b-4-waylat-10">輸出範例（GEMM 32³、seed 6、預設 cache 64 KiB / 64 B / 4-way、LAT 10）</a></li>
+<li><a href="#report">report 了哪些東西</a></li>
+<li><a href="#explorepy-resultsdesign_spacemd107-9">設計空間探索（explore.py → results/DESIGN_SPACE.md，107 列全部 9 秒跑完）</a></li>
+<li><a href="#_2">證據</a></li>
+</ul>
+</li>
+<li><a href="#112-host">項目 11.2 -- 模型本身在 host 端的執行效能已優化</a><ul>
+<li><a href="#_3">量測方法</a></li>
+<li><a href="#_4">優化階梯</a></li>
+<li><a href="#_5">每一步的原因與效果</a></li>
+<li><a href="#workload">總結（拿第一個能跑該 workload 的版本比）</a></li>
+<li><a href="#_6">誠實說明</a></li>
+<li><a href="#_7">證據</a></li>
+</ul>
+</li>
+<li><a href="#113-rtl-cycle">項目 11.3 -- 與 RTL 實際 cycle 數的相關性驗證</a><ul>
+<li><a href="#_8">比什麼、怎麼比</a></li>
+<li><a href="#_9">結果</a></li>
+<li><a href="#random-suite">為什麼要有 random suite</a></li>
+<li><a href="#_10">和公式版比：公式在哪裡失效</a></li>
+<li><a href="#_11">能不能用來排名設計選項</a></li>
+<li><a href="#model-only">先預測、後實作：model-only 選項的驗證</a></li>
+<li><a href="#_12">驗證過程中抓到的問題（誠實紀錄）</a></li>
+<li><a href="#_13">「完全相同」證明了什麼、沒證明什麼</a></li>
+<li><a href="#_14">證據</a></li>
+</ul>
+</li>
+<li><a href="#presentation">Presentation</a></li>
+</ul>
+</div>
+<h2 id="microarchitecture-diagram">Microarchitecture Diagram</h2>
+<p>perf model 模擬的是同一顆核心，所以微架構圖沿用 RTL 的圖：<code>rtl/microarch_diagram.svg</code>（5 級 in-order RV32IMA、EX/MEM→EX 與 MEM/WB→EX forwarding、EX 解分支、迭代除法器、M12 blocking data cache、<code>mem_model.sv</code> 主記憶體、Item 14 的 ID 階段分支預測）。</p>
+<p>model 本身的結構如下，每個方塊都是一個每拍執行一次 <code>step()</code> 的物件，對應 RTL 裡的一個模組（<code>optional/perf_model/README.md</code>）：</p>
+<pre><code>SimTop（全域時脈迴圈：先算 hazard 訊號 → 每個方塊 step() → 時脈邊緣 commit）
+ │
+ ├─ SOC 功能模型（func_model.hpp）：執行 RV32IMA，每條指令產生一個 InstPacket；
+ │      IF 能接收才執行下一條（backpressure）
+ │
+ ├─ IFStage ─prIF2ID─► IDStage ─prID2EX─► EXStage ─prEX2MEM─► MEMStage ─prMEM2WB─► WBStage
+ │     ▲  ▲                │                 │                    │
+ │     │  └─ ID redirect ──┘ (btfn / cva6)    │                    │
+ │     └──────────── flush（EX redirect）────┘                    │
+ │                                                                ▼
+ ├─ HazardUnit       mem_stall &gt; ex_stall &gt; redirect &gt; ld_use（與 core.sv 相同）
+ ├─ BranchPredictor  nt（baseline）| btfn | cva6（RTL 都有）| bht+BTB | perfect（model only）
+ ├─ Divider          迭代 1 + 32 拍，占住 EX
+ └─ DataMemPort ── DataCache（dcache.sv 的 FSM：IDLE/WB/RF/FSCAN/FWB/DONE、LRU、flush）
+                     └─ MainMemory（mem_model.sv：第一個 word LAT 拍，之後連續 word 每拍 1 個）
+</code></pre>
+<table>
+<thead>
+<tr>
+<th>RTL 模組</th>
+<th>model 的對應</th>
+<th>檔案</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td><code>core.sv</code> 的五級與 pipe register</td>
+<td><code>IFStage</code>…<code>WBStage</code>、<code>PipeReg</code>（push / bubble / hold，時脈邊緣才 commit）</td>
+<td><code>src/pipeline.hpp</code>、<code>src/sim_base.hpp</code></td>
+</tr>
+<tr>
+<td><code>core.sv</code> 的 hazard 邏輯</td>
+<td><code>HazardUnit::evaluate()</code></td>
+<td><code>src/pipeline.hpp</code></td>
+</tr>
+<tr>
+<td>分支預測（Item 14，<code>rtl/bp_config.json</code>）</td>
+<td><code>BranchPredictor</code></td>
+<td><code>src/pipeline.hpp</code></td>
+</tr>
+<tr>
+<td><code>muldiv.sv</code> 的除法器</td>
+<td><code>Divider</code></td>
+<td><code>src/pipeline.hpp</code></td>
+</tr>
+<tr>
+<td><code>rtl/cache/dcache.sv</code></td>
+<td><code>DataCache</code></td>
+<td><code>src/memsys.hpp</code></td>
+</tr>
+<tr>
+<td><code>mem_model.sv</code></td>
+<td><code>MainMemory</code></td>
+<td><code>src/memsys.hpp</code></td>
+</tr>
+<tr>
+<td>testbench 的 <code>stats.json</code> 計數器</td>
+<td><code>SimTop::sample()</code> 與 <code>finish_stats()</code></td>
+<td><code>src/pipeline.hpp</code></td>
+</tr>
+</tbody>
+</table>
+<p>✍️ 平台上請貼 <code>rtl/microarch_diagram.svg</code>（或 repo 路徑），並附上面這張 model 結構圖（<code>optional/perf_model/README.md</code> 的 Structure 一節）。</p>
+<h2 id="design-document">Design Document</h2>
+<h3 id="1-model">1. 這個 model 是什麼、為什麼要有</h3>
+<p><code>optional/perf_model</code> 是一支不依賴任何套件的 C++17 程式：輸入 RISC-V ELF，逐拍模擬我們的核心（M8 管線、M12 data cache、Item 14 分支預測），輸出 cycle 數與和 RTL testbench 同名的所有計數器。它解決兩件 RTL 做不到或做很慢的事：</p>
+<ol>
+<li><strong>先比較、再實作</strong>：一個設計選項（分支預測、寫入策略、多一條 forwarding）只要換掉 model 裡的一個元件就能量到它省多少 cycle，不用先改 RTL。</li>
+<li><strong>快</strong>：同一批 828 個程式×設定，RTL（Verilator）要 1,311 秒，model 32.8 秒（約 40×，<code>results/VALIDATION_m12_nt.md</code>）。</li>
+</ol>
+<h3 id="2-cycle-level">2. 為什麼是 cycle-level，不是公式</h3>
+<p>第一版（保留在 <code>src/analytical.hpp</code>，<code>--analytical</code>）用人推的規則算 cycle：taken branch +2、load-use +1、除法 +33、管線填滿 +4，記憶體用教科書的 AMAT。老師的意見是：能用公式推出來的設計不需要 performance model，model 是為了「設計複雜到推不出來」的情況。公式版已經顯示問題：它在 913 次對照中有 2 次錯，最差 13.82%（<code>results/CORRELATION.md</code>）。原因是 <code>mem_model.sv</code> 對「緊接在上一個位址後的 word」只要 1 拍，連續存取比 AMAT 說的便宜，只有逐拍模擬每次存取的 model 看得到。</p>
+<p>現在的版本裡沒有任何地方寫「這件事要幾拍」：stall、flush、cache miss 都是各個元件一起跑的結果。設計改動就是改對應的元件，不用重推公式。</p>
+<h3 id="3">3. 設計決策與取捨</h3>
+<table>
+<thead>
+<tr>
+<th>決策</th>
+<th>做法</th>
+<th>為什麼</th>
+<th>代價</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td>功能與時序分開</td>
+<td><code>Cpu</code>（功能模型）執行指令、算出結果，把「時序需要知道的事」包成 <code>InstPacket</code>（rs1/rs2/rd、是不是 load、有沒有跳、存取位址…）送給時序模型；IF 能接收才執行下一條</td>
+<td>時序模型不用算資料，只管封包在哪一級；參考 ACALSim（<code>SimBase</code>、<code>PipeReg</code>、backpressure）</td>
+<td>錯誤路徑上的指令不會真的去存取資料記憶體（與 RTL 一樣：flush 前尚未到 MEM）</td>
+</tr>
+<tr>
+<td>pipe register 的紀律</td>
+<td>每拍每個 <code>PipeReg</code> 必須且只能被 <code>push</code> / <code>bubble</code> / <code>hold</code> 一次，時脈邊緣才 <code>commit</code>；違反就中止</td>
+<td>和 RTL 的暫存器一樣「本拍讀舊值、邊緣寫新值」，也能抓到 model 自己的 bug</td>
+<td>程式比直接用公式長</td>
+</tr>
+<tr>
+<td>和 RTL 同樣的控制優先序</td>
+<td><code>mem_stall &gt; ex_stall &gt; redirect &gt; ld_use</code>，與 <code>core.sv</code> 相同</td>
+<td>每個計數器才能逐項對得上</td>
+<td>RTL 改了，model 要跟著改</td>
+</tr>
+<tr>
+<td>輸出和 testbench 同一組計數器</td>
+<td><code>stats.json</code> 的鍵與 <code>rtl/tb</code> 相同；另有 7 欄的 commit log</td>
+<td>驗證可以比每一個欄位，不只比總 cycle</td>
+<td>綁定 testbench 的取樣時點</td>
+</tr>
+<tr>
+<td>model-only 選項一次只換一個元件</td>
+<td>例如 <code>--write wt</code> 只換 <code>DataCache</code> 的寫入路徑、<code>--bp bht</code> 只換 <code>BranchPredictor</code></td>
+<td>其餘部分都是已驗證的元件，預測的可信度比全新的模型高</td>
+<td>這些仍是預測，不是量測</td>
+</tr>
+</tbody>
+</table>
+<p><strong>model 比 RTL 快在哪、省略了什麼</strong>：它不模擬任何邏輯閘或位元層級的訊號，只追蹤「哪個封包在哪一級、哪個 FSM 在哪個狀態」；指令只解碼一次；核心整個凍結等記憶體或除法器的連續幾拍，一次跳過（event skipping，見 11.2）。這些省略不影響 cycle 數，因為決定 cycle 的只有「什麼時候停、什麼時候沖、cache 在哪個狀態」，這些都有完整模擬；11.3 的逐計數器比對證明了這一點。</p>
+<h3 id="4">4. 在團隊專案裡的用途</h3>
+<p><strong>Item 14（branch prediction）：先預測、後實作、再驗證</strong></p>
+<ol>
+<li><strong>預測（11/02，<code>results/DESIGN_SPACE.md</code> B 節）</strong>：在 RTL 還只有 <code>nt</code> 時，model 就算出 GEMM 32³ 用 <code>btfn</code> 從 308,421 降到 276,743（1.11×），<code>perfect</code> 是 240,831（1.28×，上限）。同一節也預測了為什麼 btfn 對 3×3 conv 只有 1.02×：內層迴圈只跑 3 次，約三分之一的 backward branch 會落空，而 padding 檢查是常跳的 forward branch。</li>
+<li><strong>實作（<code>rtl/bp_config.json</code>）</strong>：RTL 依 model 的 <code>btfn</code> 與 <code>cva6</code> 元件實作。</li>
+<li><strong>驗證（11/27）</strong>：<code>bp</code> suite 7 種預測器設定 × 70 個程式，490 / 490 逐計數器相同；<code>cva6</code> 在 12 種 cache 設定下 828 / 828 相同。所以實作拿到的改善就是 model 預測的改善。</li>
+<li><strong>回答 14.4 「理論上最多拿回多少」</strong>：只有 model 能提供 <code>perfect</code>（上限）與 <code>BHT + BTB</code>（RTL 沒有的前端）。GEMM 32³ 在預設 cache 下：<code>nt</code> 313,465、<code>cva6</code> 281,789（1.112×）、<code>BHT + BTB</code> 248,005（1.264×）、<code>perfect</code> 245,875（1.275×）（<code>perf/branch_prediction/REPORT.md</code>）。剩下的差距主要是沒有 BTB 所付的 34,849 個 ID 空拍，不是方向預測不準。</li>
+<li><strong>補 RTL 沒有的計數器</strong>：RTL 只輸出 EX / ID redirect 總數，Item 14 report 裡「條件分支 / JAL / return / 其他 JALR」的分類是 model 給的；因為 model 與 RTL 在每個計數器上相同，這個分類才可信。</li>
+</ol>
+<p><strong>Item 12（與開源核心比較）：拆解差距</strong></p>
+<p>Rocket 與 CVA6 只有「哪個 cycle 完成哪條指令」的紀錄，看不到內部停頓原因。model 能把 Own 的 cycle 拆成分支、乘除法、記憶體，再「換零件」嘗試重建開源核心的數字。GEMM 32³（Item 12 的 kernel 區間）：</p>
+<ul>
+<li>Own 305,579 = 236,717（指令）+ 65,534（分支 flush，2 × 32,767）+ 3,328（mem stall）。</li>
+<li>換成 <code>cva6</code> 前端：約 273,907，比 CVA6 實測 277,570 少 1.3%。</li>
+<li>Rocket：換 BTB 前端（<code>--bp bht</code>）並讓每個 MUL 多 5～5.35 拍（Rocket v1.6 <code>MulDiv</code> 原始碼與微基準），得 406,008～417,476，實測 413,330 在範圍內（−1.8%～+1.0%）。</li>
+</ul>
+<p>這部分用到的 <code>--mul-cycles</code>、<code>--profile-region</code> 只在個人分支，尚未併入團隊 repo；Rocket 與 CVA6 只驗證了 GEMM 32³ 一個 workload，而且「重建得上」只證明這組解釋說得通，不證明是唯一解。詳細推導與來源：<a href="https://conradeleo.github.io/AIAS_ai/item12.html">Item 12 檢查頁</a>。</p>
+<p><strong>其他由 model 得出、影響決策的結果</strong></p>
+<ul>
+<li><strong>Hazard A 不改 RTL</strong>（DESIGN_SPACE H 節）：原本想在 MEM 加 MEM/WB→MEM 的 store-data forwarding。老師指出 model 的用途是比較做法，不是先決定改什麼再證明 model 準。改成在 model 裡比（<code>--store-data-fwd</code>）：所有 GEMM 與 operator 省 0 cycle，只有 riscv-tests 的 <code>ld_st</code> 省 48。真正的 load-use stall（conv3×3 50,176、dw 6,272）是 <code>lw</code> 緊接 <code>mul</code>，只能靠軟體排程，所以不改 RTL。</li>
+<li><strong>forwarding 的真實價值</strong>（C 節）：M8 只能給上限估計；model 拿掉 forwarding 後直接算出：GEMM +22%、conv3×3 +43%。</li>
+<li><strong>operator benchmark 的輸入不經過 cache</strong>（A 節）：<code>static const</code> 輸入放在 <code>.rodata</code>，經 imem port B 讀取；MobileNet dw 12,550 次 load 只有 1,613 次進 cache。這是 M16 per-operator cache 分析前必須修正的地方。</li>
+</ul>
+<h3 id="5">5. 限制</h3>
+<ul>
+<li>所有 model-only 選項（<code>bht</code> + BTB、<code>perfect</code>、write-through / no-allocate / write buffer、<code>--no-forwarding</code>、<code>--store-data-fwd</code>）是預測；它們重用已驗證的元件、只換一個，但沒有 RTL 可以對照。</li>
+<li>model 跟著這顆 RTL 寫，不是 Rocket 或 CVA6 的 model。用它代表別的核心時，只能說「換哪幾個零件可以重建」。</li>
+<li>沒有 I-cache（和 RTL 一樣是 1 拍的指令 scratchpad）、沒有前後端之間的指令佇列；時脈頻率不是 model 能算的。</li>
+<li>RTL 改了，model 要跟著改；這是為什麼驗證腳本必須每次重跑（11.3）。</li>
+<li><code>README.md</code> 的選項表仍把 <code>btfn</code> 寫成 model only，實際上 Item 14 之後 RTL 已有 <code>btfn</code> 與 <code>cva6</code>，需要更新。</li>
+</ul>
+<h2 id="111-performance-model-report-cycle-count">項目 11.1 -- Performance model 建置完成，能 report cycle count</h2>
+<h3 id="_1">怎麼跑</h3>
+<pre><code>make -C optional/perf_model
+optional/perf_model/run_perf_model.sh --gemm 32 32 32 6 -- --cache-config rtl/cache/cache_config.json
+optional/perf_model/run_perf_model.sh workload/resnet18/bench_conv3x3.elf
+optional/perf_model/perf_model --cache on --size 4096 --line 64 --ways 4 --mem-lat 10 --bp cva6 prog.elf
+optional/perf_model/perf_model --trace t.txt prog.elf      # 每拍各 pipe register 的內容與控制訊號
+python3 optional/perf_model/explore.py                      # 設計空間探索 → results/DESIGN_SPACE.md
+</code></pre>
+<p><code>run_perf_model.sh</code> 的輸入、輸出格式和 RTL 的 <code>rtl/run_rtl_sim.sh</code> 相同：讀同一個 ELF 與同一個 <code>cache_config.json</code>（grader 改這個檔，model 也會跟著改），寫出 <code>cycle_count.txt</code>、<code>stats.json</code>、<code>data_sram_dump.hex</code>。所以同一支評分腳本可以直接比對兩邊。</p>
+<h3 id="gemm-323seed-6-cache-64-kib-64-b-4-waylat-10">輸出範例（GEMM 32³、seed 6、預設 cache 64 KiB / 64 B / 4-way、LAT 10）</h3>
+<pre><code>cycle-level model         313466 cycles   (CPI 1.302)
+  instructions committed  240828    76.8%
+  cycles without commit    72638    23.2%   (pipeline fill, flushes, stalls)
+events observed in the pipeline
+  redirects (flushes)      33796
+  load-use stall cycles        0
+  divider stall cycles         0   (0 divides)
+  memory stall cycles       5044
+conditional branches       34849   taken 32768 -&gt; predict-not-taken right 6.0%
+data cache 65536 B, 64 B lines, 4-way: 67585 accesses, 194 misses (0.29%: compulsory 194, capacity 0, conflict 0), 0 write-backs
+  flush after halt          2675 cycles (not in the cycle count)
+</code></pre>
+<p>這些數字的關係可以手算檢查：</p>
+<ul>
+<li>240,828 + 72,638 = 313,466；240,828 ÷ 313,466 = 76.8%。</li>
+<li>沒 commit 的 72,638 拍幾乎全部可以歸因：2 × 33,796 = 67,592（每次 EX redirect 沖掉 2 拍）加上 5,044（memory stall）= 72,636，剩下 2 拍是程式開頭管線填滿與結尾的淨差。這 2 拍我沒有逐拍追，要精確歸屬可以用 <code>--trace</code> 看第一條與最後一條指令。</li>
+<li>分支：34,849 個條件分支裡 32,768 個 taken（32³ 內層迴圈回跳），不跳的 2,081 個才猜對 → 2,081 ÷ 34,849 = 6.0%，就是 Item 14 accuracy 表裡 <code>nt</code> 的 6.0%。</li>
+</ul>
+<p>⚠️ 這次是在 Claude 的環境用 GCC 13.2 重新編譯，得到 313,466；Item 14 報告的 313,465 是用課程環境的 GCC 12 編的。兩者差 1 cycle 是編譯器產生的程式碼差了一點（已知問題，見專案文件「GCC 12 vs 13 cycle 差異根因」），不是 model 的誤差：同一個 ELF，model 與 RTL 完全相同。</p>
+<h3 id="report">report 了哪些東西</h3>
+<table>
+<thead>
+<tr>
+<th>輸出</th>
+<th>內容</th>
+<th>和 RTL 對照</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td><code>cycle_count.txt</code></td>
+<td>從 reset 到 halt 指令 commit 的 cycle 數（REQ-4.2 的定義）</td>
+<td>逐值相同</td>
+</tr>
+<tr>
+<td><code>stats.json</code>（RTL 有的鍵）</td>
+<td><code>cycles</code>、<code>instret</code>、<code>cpi</code>、<code>load_use_stall_cycles</code>、<code>div_stall_cycles</code>、<code>mem_stall_cycles</code>、<code>redirects</code>、<code>id_redirects</code>、<code>fwd_exmem</code>、<code>fwd_memwb</code>、四個 pipe register 的 <code>stage_valid_cycles</code>；有 cache 時 <code>dcache_hits / misses / writebacks / bypass</code>、<code>flush_cycles</code></td>
+<td>每個鍵都比</td>
+</tr>
+<tr>
+<td><code>stats.json</code>（model 才有的鍵）</td>
+<td><code>bp_class</code>（條件分支 / JAL / return / 其他 JALR 各自的預測數與錯誤數）、<code>cache_detail</code>（load / store 的 hit / miss、3C 分類、主記憶體搬移的 word 數）、<code>mix</code>（指令類別）、<code>analytical_cycles</code></td>
+<td>RTL 沒有，靠上一列全部相同來背書</td>
+</tr>
+<tr>
+<td><code>--commit-log</code></td>
+<td>每條 commit 指令 7 個欄位，與 RTL 同格式</td>
+<td>逐行相同</td>
+</tr>
+<tr>
+<td><code>data_sram_dump.hex</code></td>
+<td>結束時的資料記憶體</td>
+<td>與 RTL、host golden 相同</td>
+</tr>
+<tr>
+<td><code>--trace</code></td>
+<td>每拍四個 pipe register 裡是哪條指令、控制訊號</td>
+<td>用來除錯與解釋 stall 來源</td>
+</tr>
+</tbody>
+</table>
+<h3 id="explorepy-resultsdesign_spacemd107-9">設計空間探索（<code>explore.py</code> → <code>results/DESIGN_SPACE.md</code>，107 列全部 9 秒跑完）</h3>
+<table>
+<thead>
+<tr>
+<th>節</th>
+<th>問題</th>
+<th>主要結論（數字皆出自該檔）</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td>A</td>
+<td>每個 workload 的 cycle、CPI、分支與 memory 佔比</td>
+<td>GEMM 64³ 在 4 KiB / 64 B 下 9,554,098 cycle，比不開 cache 的 7,205,230 還慢（miss rate 50.84%，B 以 256 B 步距讀取）</td>
+</tr>
+<tr>
+<td>B</td>
+<td>分支處理 nt / btfn / bht / perfect</td>
+<td>GEMM 32³：308,421 → 276,743 → 242,961 → 240,831</td>
+</tr>
+<tr>
+<td>C</td>
+<td>forwarding 值多少</td>
+<td>拿掉後 GEMM +22%、conv3×3 +43%</td>
+</tr>
+<tr>
+<td>D</td>
+<td>cache 幾何形狀</td>
+<td>GEMM 64³ 不同大小 / line / 關聯度下的 cycle 與 miss rate</td>
+</tr>
+<tr>
+<td>E</td>
+<td>主記憶體延遲（memory wall）</td>
+<td>GEMM 32³ 16 KiB cache 的加速從 LAT 1 時 1.0× 增至 LAT 200 時 39.3×</td>
+</tr>
+<tr>
+<td>F</td>
+<td>寫入策略</td>
+<td>resadd：write-through + no-allocate + 4 格 write buffer 讓 memory stall 從 10,049 變 0</td>
+</tr>
+<tr>
+<td>G</td>
+<td>Module 112 的教科書例子</td>
+<td>4 KiB 時 miss 258（全部是 compulsory）；2 KiB 時每輪都 capacity miss，hit rate 剛好 75%，慢 8.7×</td>
+</tr>
+<tr>
+<td>H</td>
+<td>Hazard A 的 store-data forwarding</td>
+<td>所有 GEMM 與 operator 省 0 cycle → 不改 RTL</td>
+</tr>
+</tbody>
+</table>
+<h3 id="_2">證據</h3>
+<ul>
+<li>程式：<code>optional/perf_model/src/</code>、<code>run_perf_model.sh</code>、<code>explore.py</code></li>
+<li>結果：<code>optional/perf_model/results/DESIGN_SPACE.md</code></li>
+<li>✍️ 截圖：<code>run_perf_model.sh --gemm 32 32 32 6</code> 的終端輸出（上面那段）、<code>DESIGN_SPACE.md</code> 的 A / B 表</li>
+</ul>
+<h2 id="112-host">項目 11.2 -- 模型本身在 host 端的執行效能已優化</h2>
+<h3 id="_3">量測方法</h3>
+<p><code>bench_speed.py --ladder</code> 把 model 的每一個 commit 分別 checkout、編譯、計時（每格取 7 次中最快的一次、<code>-q</code>、不開 trace），並檢查每一步所有時序計數器（cycle、stall、redirect、forwarding、stage occupancy、cache hit / miss / write-back、flush）都和最新版相同。也就是說：<strong>每一個優化只改變速度，不改變 model 預測的任何數字</strong>，表格最後一欄 <code>same</code> 就是這個檢查。</p>
+<p>主機：Intel i7-14650HX、WSL2 Linux；2026-11-02 產生（<code>results/SPEED.md</code>、<code>results/speed.csv</code>）。單位：模擬的百萬 cycle / 秒（Mcycles/s），越大越好。</p>
+<h3 id="_4">優化階梯</h3>
+<table>
+<thead>
+<tr>
+<th>步驟</th>
+<th>commit</th>
+<th>做了什麼</th>
+<th>GEMM 64³</th>
+<th>+cache 4 KiB</th>
+<th>無 cache LAT 50</th>
+<th>+commit log</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td>0</td>
+<td><code>6a5f741</code></td>
+<td>第一版（只有 M8 核心）</td>
+<td>49.1</td>
+<td>n/a</td>
+<td>n/a</td>
+<td>8.1</td>
+</tr>
+<tr>
+<td>1</td>
+<td><code>13f2c64</code></td>
+<td>加入 cache、主記憶體、各種設計選項</td>
+<td>38.9</td>
+<td>40.2</td>
+<td>60.1</td>
+<td>7.7</td>
+</tr>
+<tr>
+<td>2</td>
+<td><code>2a4e39c</code></td>
+<td>每條指令只解碼一次、記憶體整個 word 存取</td>
+<td>38.9</td>
+<td>42.3</td>
+<td>59.1</td>
+<td>7.8</td>
+</tr>
+<tr>
+<td>3</td>
+<td><code>78bccdc</code></td>
+<td>analytical 對照只在 <code>--analytical</code> 時才跑</td>
+<td>47.3</td>
+<td>42.7</td>
+<td>60.0</td>
+<td>8.0</td>
+</tr>
+<tr>
+<td>4</td>
+<td><code>7d68187</code></td>
+<td>每拍 9 個計數器改成 1 個直方圖格子</td>
+<td>51.8</td>
+<td>45.8</td>
+<td>58.7</td>
+<td>8.3</td>
+</tr>
+<tr>
+<td>5</td>
+<td><code>f2ee61a</code></td>
+<td>event skipping：跳過核心凍結的連續拍</td>
+<td>49.0</td>
+<td><strong>102.7</strong></td>
+<td><strong>464.5</strong></td>
+<td>8.2</td>
+</tr>
+<tr>
+<td>6</td>
+<td><code>8f6723b</code></td>
+<td>commit log 手寫格式化 + 緩衝輸出</td>
+<td>50.9</td>
+<td>103.0</td>
+<td>466.5</td>
+<td><strong>33.0</strong></td>
+</tr>
+<tr>
+<td>8</td>
+<td><code>work</code></td>
+<td>目前版本（含 <code>--store-data-fwd</code>）</td>
+<td>50.0</td>
+<td>101.6</td>
+<td>444.8</td>
+<td>29.6</td>
+</tr>
+</tbody>
+</table>
+<p>（步驟 7 <code>297d8a5</code> 是加功能，不是優化，速度與步驟 6 相近，見原檔。）</p>
+<h3 id="_5">每一步的原因與效果</h3>
+<ol>
+<li><strong>步驟 1 先變慢</strong>：加入 cache 與主記憶體後，每拍多了 <code>DataMemPort</code> 與 cache FSM 的工作，GEMM 64³（無 cache）從 49.1 掉到 38.9 Mcycles/s。步驟 2\~4 就是把這個損失拿回來：38.9 → 51.8（1.33×）。</li>
+<li><strong>解碼一次（步驟 2）</strong>：指令 scratchpad 是唯讀的，所以每個 PC 的解碼結果（<code>Decoded</code>）可以快取，不用每次執行都重新解欄位。</li>
+<li><strong>analytical 改成選用（步驟 3）</strong>：公式 model 原本每條指令都跟著算一次；它只是對照用，大部分執行不需要。GEMM 64³ 38.9 → 47.3。</li>
+<li><strong>直方圖計數（步驟 4）</strong>：每拍原本要更新 9 個計數器；改成把「這拍的控制訊號 + 四個 pipe register 有沒有東西」組成 9 位元索引，只把一個直方圖格子 +1，結束時再換算回計數器（<code>SimTop::sample()</code> / <code>finish_stats()</code>）。</li>
+<li><strong>event skipping（步驟 5，效果最大）</strong>：核心在等主記憶體或等除法器、而且沒有東西可以排空時，連續好幾拍「沒有任何 pipe register、FSM 狀態、控制訊號會改變」。<code>quiet_cycles()</code> 先算出這段有幾拍，一次套用（計數器 <code>sample_n(k)</code>、除法器與 cache 各自 <code>skip(k)</code>），不用一拍一拍跑。有 cache：45.8 → 102.7（2.2×）；LAT 50：58.7 → 464.5（7.9×）。延遲越大，凍結的拍越多，省得越多。開 <code>--trace</code> 時不跳，因為 trace 要每拍一行。</li>
+<li><strong>commit log（步驟 6）</strong>：原本用 <code>fprintf</code> 每條指令格式化 7 個欄位；改成手寫十六進位轉換並整塊寫出。8.2 → 33.0（4.0×）。驗證時每次都要寫 commit log，所以這一步直接影響 11.3 的驗證時間。</li>
+</ol>
+<h3 id="workload">總結（拿第一個能跑該 workload 的版本比）</h3>
+<table>
+<thead>
+<tr>
+<th>workload</th>
+<th>優化前</th>
+<th>目前</th>
+<th>倍數</th>
+<th>主要來自</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td>GEMM 64³ +cache 4 KiB</td>
+<td>40.2（步驟 1）</td>
+<td>101.6</td>
+<td>2.5×</td>
+<td>event skipping</td>
+</tr>
+<tr>
+<td>GEMM 64³ 無 cache LAT 50</td>
+<td>60.1（步驟 1）</td>
+<td>444.8</td>
+<td>7.4×</td>
+<td>event skipping</td>
+</tr>
+<tr>
+<td>GEMM 64³ +commit log</td>
+<td>8.1（步驟 0）</td>
+<td>29.6</td>
+<td>3.7×</td>
+<td>commit log 格式化</td>
+</tr>
+<tr>
+<td>GEMM 64³ 無 cache LAT 1</td>
+<td>49.1（步驟 0）</td>
+<td>50.0</td>
+<td>1.0×</td>
+<td>加了 cache 模型後的額外工作被步驟 2\~4 抵銷</td>
+</tr>
+</tbody>
+</table>
+<p><code>SPEED.md</code> 的幾何平均 1.57× 只算步驟 0 能跑的 workload（GEMM 64³、conv3x3、commit log），因為步驟 0 沒有 cache 模型，所以不含受益最大的兩欄。</p>
+<p><strong>與 RTL 模擬比</strong>（同一批程式、同一台機器，<code>results/VALIDATION*.md</code>）：</p>
+<table>
+<thead>
+<tr>
+<th>suite</th>
+<th>次數</th>
+<th>RTL（Verilator）</th>
+<th>model</th>
+<th>倍數</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td><code>m12,random</code>（seed 2026）</td>
+<td>844</td>
+<td>183 s</td>
+<td>2.8 s</td>
+<td>約 65×</td>
+</tr>
+<tr>
+<td><code>m12</code>（<code>nt</code>）</td>
+<td>828</td>
+<td>1,311 s</td>
+<td>32.8 s</td>
+<td>約 40×</td>
+</tr>
+<tr>
+<td><code>bp</code></td>
+<td>490</td>
+<td>620 s</td>
+<td>15.7 s</td>
+<td>約 39×</td>
+</tr>
+</tbody>
+</table>
+<p>（同一個 <code>m12</code> suite 兩次的總時間差很多，是因為兩次在不同時間、不同負載下跑；倍數才是重點。）</p>
+<h3 id="_6">誠實說明</h3>
+<ul>
+<li>沒有 cache、記憶體 1 拍的設定，目前速度和第一版一樣（約 50 Mcycles/s）：這種情況核心幾乎每拍都在前進，沒有可跳過的拍；要再快需要換成不同的架構（例如一次處理多條指令），會讓 model 和 RTL 的結構對不上，所以沒有做。</li>
+<li>本次在 Claude 的 2 核雲端環境重跑 GEMM 64³ 單次約 0.12 s（無 cache）、0.22 s（4 KiB cache），約比 i7 慢 2.5 倍，但階梯的相對倍數以原表為準。</li>
+</ul>
+<h3 id="_7">證據</h3>
+<ul>
+<li>程式：<code>optional/perf_model/bench_speed.py</code>、<code>src/pipeline.hpp</code>（<code>quiet_cycles()</code>、<code>sample()</code>、<code>finish_stats()</code>）、<code>src/func_model.hpp</code>（<code>Decoded</code>）</li>
+<li>結果：<code>optional/perf_model/results/SPEED.md</code>、<code>results/speed.csv</code></li>
+<li>✍️ 截圖：<code>SPEED.md</code> 的階梯表</li>
+</ul>
+<h2 id="113-rtl-cycle">項目 11.3 -- 與 RTL 實際 cycle 數的相關性驗證</h2>
+<h3 id="_8">比什麼、怎麼比</h3>
+<p><code>validate_vs_rtl.sh</code> 把<strong>同一個 ELF</strong> 分別丟進 RTL（Verilator）和 model，對每一次執行比四件事：</p>
+<ol>
+<li><code>stats.json</code> 的<strong>每一個</strong>計數器（不只總 cycle：還有 instret、load-use / 除法 / memory stall、EX 與 ID redirect、兩條 forwarding、四個 pipe register 的 occupancy；有 cache 時再加 hit / miss / write-back / bypass / flush cycle）</li>
+<li>commit log：每條 commit 的指令 7 個欄位逐行相同</li>
+<li>輸出 tensor（資料記憶體 dump）相同</li>
+<li>RTL 的輸出等於 host 上編譯執行的 golden</li>
+</ol>
+<p>四項全對才算 <code>same</code>。這回答了檢核指南的問題「是逐一對照 RTL，還是只比幾個點？」：<strong>逐一、每次執行、每個計數器</strong>。只比總 cycle 可能兩個錯誤互相抵消；每個 stall 類別都對，才表示 model 是因為同樣的原因花了同樣的 cycle。</p>
+<h3 id="_9">結果</h3>
+<table>
+<thead>
+<tr>
+<th>suite</th>
+<th>RTL 版本</th>
+<th>程式 × 設定</th>
+<th>結果</th>
+<th>日期 / 檔案</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td><code>m8</code></td>
+<td>M8 核心（<code>rtl/run_rtl_sim.sh</code>）</td>
+<td>7 個 GEMM shape + 4 個 MobileNet / ResNet18 operator + 58 個 riscv-tests = 69</td>
+<td>69 / 69</td>
+<td>11/02 <code>CORRELATION.md</code></td>
+</tr>
+<tr>
+<td><code>cache</code></td>
+<td>M8 核心 + M12 <code>dcache.sv</code>（<code>rtl_ref/</code>）</td>
+<td>69 × 12 種 cache 設定 = 828</td>
+<td>828 / 828</td>
+<td>11/02 <code>CORRELATION.md</code></td>
+</tr>
+<tr>
+<td><code>random</code></td>
+<td><code>rtl_ref/</code></td>
+<td>16 個隨機 GEMM shape × 隨機 cache 設定</td>
+<td>16 / 16</td>
+<td>11/02</td>
+</tr>
+<tr>
+<td><code>m12</code> + <code>random</code></td>
+<td>團隊合併後的正式 M12 RTL</td>
+<td>828 + 16（seed 2026）</td>
+<td>844 / 844</td>
+<td>11/15 <code>VALIDATION.md</code></td>
+</tr>
+<tr>
+<td><code>m12</code>（<code>nt</code>）</td>
+<td>M12 RTL + Item 14 版前端</td>
+<td>828</td>
+<td>828 / 828</td>
+<td>11/27 <code>VALIDATION_m12_nt.md</code></td>
+</tr>
+<tr>
+<td><code>m12</code>（<code>cva6</code>）</td>
+<td>同上，<code>BP_FILE</code> 指到 cva6 設定</td>
+<td>828</td>
+<td>828 / 828</td>
+<td>11/27 <code>VALIDATION_m12_cva6.md</code></td>
+</tr>
+<tr>
+<td><code>bp</code></td>
+<td>Item 14 RTL</td>
+<td>7 種預測器設定（nt、btfn、cva6 及 BHT 16 項、RAS 0 / 1 / 4 等）× 70 個程式</td>
+<td>490 / 490</td>
+<td>11/27 <code>VALIDATION_bp.md</code></td>
+</tr>
+<tr>
+<td>end-to-end</td>
+<td>Item 14 RTL</td>
+<td>MobileNet、ResNet18 整個網路 × <code>nt</code>、<code>cva6</code></td>
+<td>cycle、instret、redirect 全部相同</td>
+<td><code>perf/branch_prediction/rtl_e2e.csv</code></td>
+</tr>
+</tbody>
+</table>
+<p>12 種 cache 設定刻意涵蓋了極端情況：不開 cache（LAT 1 與 LAT 10）、128 B 全關聯、4 B line、1\~16 路、64 KiB，主記憶體延遲 3 / 5 / 10 / 20。</p>
+<p><strong>誤差統計</strong>（<code>CORRELATION.md</code>，913 次）：cycle-level model MAPE 0.000%、最大誤差 0.00%、Pearson r 1.000000、Spearman ρ 1.000000。另外累計對上的計數器：memory stall 11,528,654 cycle、cache miss 571,843、write-back 45,685、flush cycle 205,815，全部 0 次不符。</p>
+<h3 id="random-suite">為什麼要有 random suite</h3>
+<p>固定的測試集有一個風險：model 可能是「改到對上這些程式為止」。random suite 的 GEMM shape、cache 大小、line、路數、延遲都是<strong>驗證當下</strong>用 <code>--seed</code> 抽的（沒給 seed 就用時間），model 之前從沒看過這些組合（<code>validate_vs_rtl.py</code> 第 300\~302 行）。例如 11/15 那次（seed 2026）抽到 <code>gemm_31x26x28</code> 配「不開 cache、LAT 50」：RTL 2,504,611，model 2,504,611。</p>
+<h3 id="_10">和公式版比：公式在哪裡失效</h3>
+<p>同一批 913 次，<code>analytical.hpp</code> 公式版有 2 次錯：</p>
+<table>
+<thead>
+<tr>
+<th>設定</th>
+<th>程式</th>
+<th>RTL</th>
+<th>公式</th>
+<th>誤差</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td>不開 cache、LAT 10</td>
+<td><code>gemm_3x17x2</code></td>
+<td>3,321</td>
+<td>3,780</td>
+<td>+13.82%</td>
+</tr>
+<tr>
+<td>128 B 全關聯、16 B line</td>
+<td><code>gemm_13x7x5</code></td>
+<td>8,911</td>
+<td>9,109</td>
+<td>+2.22%</td>
+</tr>
+</tbody>
+</table>
+<p>原因：公式假設每次未快取的存取都付滿 LAT、每次 miss 付固定的 refill 時間。但 <code>mem_model.sv</code> 對「緊接著上一個位址的下一個 word」只要 1 拍，所以連續存取、以及全關聯 cache 裡「寫回後馬上讀相鄰 line」都比公式便宜。公式只會高估，不會低估，這和兩筆都是正誤差一致。這正是需要 cycle-level 的例子：要看到這件事就得模擬每一次存取的時間。</p>
+<h3 id="_11">能不能用來排名設計選項</h3>
+<p>對每個程式，把共用同一主記憶體（LAT 10）的 8 種 cache 設定依 cycle 排序，RTL 的排序和 model 的排序 Kendall τ = 1.000（全部 69 個程式）；每種設定相對於不開 cache 的加速倍數，預測誤差 0.000%（<code>CORRELATION.md</code> 第 2 節）。也就是說 model 選出的「最快設定」就是 RTL 最快的設定。</p>
+<h3 id="model-only">先預測、後實作：model-only 選項的驗證</h3>
+<p>11/02 的 <code>DESIGN_SPACE.md</code> 裡 <code>btfn</code> 與 BHT 都還只是 model 的預測。Item 14 把 <code>btfn</code> 與 <code>cva6</code> 實作進 RTL 後，11/27 的 <code>bp</code> suite 490 / 490 全部相同，等於事後確認了那些預測：例如無 cache、LAT 1 時 GEMM 32³ 的 <code>btfn</code>，model 預測 276,743，RTL 實作 <code>cva6</code>（GEMM 上與 <code>btfn</code> 差 2 cycle）量到 276,745（<code>perf/branch_prediction/REPORT.md</code> 3.2 節）。還沒進 RTL 的（BTB 前端、perfect、寫入策略、no-forwarding、store-data forwarding）仍是預測。</p>
+<h3 id="_12">驗證過程中抓到的問題（誠實紀錄）</h3>
+<ul>
+<li><strong>M12 <code>dcache.sv</code> 在 LINES &gt; 64 時 Verilator 編不過</strong>（BLKLOOPINIT）：<code>rtl_ref/dcache.sv</code> 是修正版，用來跑大 cache 的設定。</li>
+<li><strong>驗證腳本自己的 bug</strong>：<code>m12 --quick</code> 第一次 0 / 192，因為比到兩個衍生欄位 <code>cache_config</code>、<code>dcache_miss_rate</code>（格式不同而非數值不同）。加 <code>DERIVED</code> 清單與 <code>check_derived()</code> 分開檢查後 192 / 192。</li>
+<li><strong>M12 合併（<code>f2ab03a</code>）之後不能再跑 <code>--suite m8</code></strong>：<code>rtl/</code> 已經有 cache，那一組的「無 cache RTL」不存在了，要改用 <code>m12</code>。</li>
+<li><strong>GCC 版本</strong>：GCC 12 與 13 編出的 GEMM 差 1 cycle（見 11.1），所以 RTL 與 model 必須用同一個 ELF 比，不能各自編。</li>
+</ul>
+<h3 id="_13">「完全相同」證明了什麼、沒證明什麼</h3>
+<ul>
+<li><strong>證明了</strong>：model 重現了這顆 RTL 的時序行為，不只總數，而是每種 stall 的來源；而且包含驗證時才抽出的組合。</li>
+<li><strong>沒證明</strong>：model-only 的選項是對的。它們重用已驗證的元件、只換一個，但仍是預測。</li>
+<li><strong>風險</strong>：model 是照著 RTL 寫的，如果 RTL 有時序上的設計錯誤，model 會一模一樣地重現它。功能上的錯誤由 riscv-tests 與 host golden 把關，但「設計得不好」不會被這個驗證抓到。</li>
+<li><strong>圖的限制</strong>：<code>correlation.png</code> 在 log-log 座標上所有點都在對角線上，看不出差異；真正有資訊的是上面的誤差表（特別是公式版那兩筆）。</li>
+</ul>
+<h3 id="_14">證據</h3>
+<ul>
+<li>程式：<code>optional/perf_model/validate_vs_rtl.py</code>、<code>validate_vs_rtl.sh</code>、<code>correlate.py</code>、<code>rtl_ref/</code></li>
+<li>結果：<code>results/VALIDATION.md</code>、<code>VALIDATION_m12_nt.md</code>、<code>VALIDATION_m12_cva6.md</code>、<code>VALIDATION_bp.md</code>、<code>CORRELATION.md</code>、<code>correlation.png</code> / <code>.svg</code>、各 <code>*.csv</code></li>
+<li>✍️ 截圖：<code>VALIDATION.md</code> 開頭的「844 / 844」與 random 表、<code>CORRELATION.md</code> 第 1 節的兩張表、<code>correlation.png</code></li>
+</ul>
+<h2 id="presentation">Presentation</h2>
+<p>✍️ 錄完後在這裡貼 YouTube 連結：<code>{%youtube &lt;影片 ID&gt; %}</code></p>
+<p>建議大綱（約 5 分鐘），每段對應上面一節：</p>
+<ol>
+<li><strong>為什麼要 model</strong>（30 秒）：公式版在 913 次裡錯 2 次、最多 13.82%；換一個設計選項就得重推公式。</li>
+<li><strong>結構</strong>（1 分鐘）：功能模型 + 每拍 step 的五級 stage、HazardUnit、DataCache；開 <code>--trace</code> 現場看一個 load-use stall 與一次 flush。</li>
+<li><strong>11.1</strong>（1 分鐘）：<code>run_perf_model.sh --gemm 32 32 32 6</code> 的輸出，手算 240,828 + 72,638 = 313,466；DESIGN_SPACE B 表。</li>
+<li><strong>11.2</strong>（1 分鐘）：SPEED.md 階梯，重點是 event skipping（LAT 50 時 7.4×），而且每一步計數器都不變。</li>
+<li><strong>11.3</strong>（1 分 30 秒）：逐計數器比對、random suite 的 seed、844 / 828 / 490 全部相同；公式版失效的兩筆；Item 14 的 btfn / cva6 先在 model 預測、實作後 490 / 490 相同。</li>
+<li><strong>限制</strong>（30 秒）：model-only 選項仍是預測；model 照 RTL 寫，會重現 RTL 的設計問題。</li>
+</ol></main>
+<footer class="wrap">Generated by <code>scripts/build_design_notes.py</code> in the course repo. Results only; paths refer to the team's private repository.</footer>
+</body>
+</html>

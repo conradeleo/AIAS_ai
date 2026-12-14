@@ -1,0 +1,615 @@
+<!DOCTYPE html>
+<html lang="zh-Hant">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Optional #3 -- Open-source core comparison Design Note — 肝功能退化</title>
+<link href="https://fonts.googleapis.com/css2?family=IBM+Plex+Mono:wght@400;500&family=IBM+Plex+Sans+Condensed:wght@500;600;700&family=IBM+Plex+Sans:wght@400;500;600&display=swap" rel="stylesheet">
+<style>
+:root { --paper:#e9edf1; --grid:#d8dee5; --panel:#fff; --ink:#15212e; --muted:#566577; --trace:#2350c8;
+  --pass:#0b7a5e; --fail:#b3261e; --block:#9a6a00; --hold:#6b4fbb; --rule:#c9d1da;
+  --cond:"IBM Plex Sans Condensed","Arial Narrow",sans-serif; --sans:"IBM Plex Sans","PingFang TC","Noto Sans TC",system-ui,sans-serif;
+  --mono:"IBM Plex Mono",ui-monospace,monospace; }
+* { box-sizing:border-box; }
+body { margin:0; color:var(--ink); font:17px/1.65 var(--sans); background-color:var(--paper);
+  background-image:linear-gradient(var(--grid) 1px,transparent 1px),linear-gradient(90deg,var(--grid) 1px,transparent 1px);
+  background-size:24px 24px; }
+a { color:var(--trace); }
+.wrap { max-width:1120px; margin:0 auto; padding:0 24px; }
+.prose { max-width:70ch; }
+nav.top { padding-top:24px; font-size:15px; }
+header.hero { padding-top:40px; padding-bottom:12px; }
+.hero h1 { font:700 clamp(34px,5.2vw,60px)/1.05 var(--cond); margin:0 0 18px; max-width:20ch; }
+.hero p.lede { font-size:19px; color:var(--muted); margin:0; max-width:62ch; }
+section { padding-top:48px; }
+h2 { font:600 30px/1.15 var(--cond); margin:0 0 12px; }
+h3 { font:600 19px/1.3 var(--sans); margin:0 0 6px; }
+.panel { background:var(--panel); border:1px solid var(--rule); border-radius:6px; padding:18px 20px; margin:16px 0; }
+.qa dt { font-weight:600; margin-top:14px; }
+.qa dd { margin:4px 0 0; }
+.tbl { overflow-x:auto; margin:14px 0; }
+table { border-collapse:collapse; background:var(--panel); border:1px solid var(--rule); min-width:640px; width:100%; font-size:15px; }
+th,td { text-align:left; padding:8px 12px; border-bottom:1px solid var(--rule); vertical-align:top; }
+th { font:600 14px var(--sans); color:var(--muted); background:#f5f7f9; }
+table.num2 td:nth-child(2), table.num3 td:nth-child(3) { font-family:var(--mono); white-space:nowrap; text-align:right; }
+.scope { background:var(--panel); border:1px solid var(--rule); border-radius:6px; padding:14px; overflow-x:auto; margin:14px 0; }
+.scope svg { display:block; min-width:900px; width:100%; height:auto; }
+.caption { font-size:14px; color:var(--muted); }
+ol.errs { list-style:none; padding:0; margin:0; counter-reset:e; }
+ol.errs li { background:var(--panel); border:1px solid var(--rule); border-radius:6px; padding:14px 18px 6px; margin:12px 0; position:relative; }
+ol.errs li h3::before { counter-increment:e; content:counter(e) ". "; color:var(--muted); }
+ol.errs p { margin:4px 0 10px; }
+p.fix { color:#24394f; }
+.sev { float:right; font:600 13px var(--sans); padding:1px 10px; border-radius:10px; }
+.sev-h { background:#f3e3e1; color:var(--fail); } .sev-m { background:#f6ecd6; color:var(--block); } .sev-l { background:#e3f0ea; color:var(--pass); }
+code { font-family:var(--mono); font-size:0.92em; }
+.key { border-left:4px solid var(--trace); }
+footer { padding:48px 0 64px; color:var(--muted); font-size:14px; }
+
+main.doc { max-width: 960px; }
+main.doc h1 { font:700 clamp(30px,4.2vw,48px)/1.1 var(--cond); margin:40px 0 16px; }
+main.doc h2 { margin-top:48px; padding-top:12px; border-top:1px solid var(--rule); }
+main.doc h3 { margin-top:28px; }
+main.doc blockquote { margin:12px 0; padding:12px 16px; background:var(--panel); border-left:4px solid var(--block); border-radius:0 6px 6px 0; color:#24394f; }
+main.doc li { margin:4px 0; }
+main.doc table { min-width:0; }
+main.doc pre { background:var(--panel); border:1px solid var(--rule); border-radius:6px; padding:12px 16px; overflow-x:auto; font-size:13.5px; line-height:1.5; }
+main.doc .toc { background:var(--panel); border:1px solid var(--rule); border-radius:6px; padding:8px 20px; margin:16px 0 24px; }
+main.doc .toc ul { margin:4px 0; padding-left:20px; }
+nav.notes { display:flex; flex-wrap:wrap; gap:8px; margin:12px 0 0; }
+nav.notes a { padding:4px 10px; border:1px solid var(--rule); border-radius:999px; text-decoration:none; }
+nav.notes a.here { background:var(--block); color:#fff; border-color:var(--block); }
+</style>
+</head>
+<body>
+<nav class="wrap top"><a href="index.html">← 回到 RISC-V AI Engineering Platform</a> · <a href="item12.html">Item 12 檢查</a> · <a href="team-plan.html">團隊專案執行方式</a> · <a href="teacher-questions.html">老師質疑的原文與來源</a></nav>
+<nav class="wrap notes"><a href="design-integration.html">整合成團隊專案</a><a href="design-item11.html">Item 11 Performance model</a><a href="design-item12.html" class="here">Item 12 開源核心比較</a><a href="design-item14.html">Item 14 Branch prediction</a></nav>
+<main class="wrap doc"><h1 id="optional-3-open-source-core-comparison-design-note">Optional #3 -- Open-source core comparison Design Note — 肝功能退化</h1>
+<div class="toc">
+<ul>
+<li><a href="#microarchitecture-diagram">Microarchitecture Diagram</a></li>
+<li><a href="#design-document">Design Document</a><ul>
+<li><a href="#1">1. 要回答的問題</a></li>
+<li><a href="#2">2. 怎麼讓比較公平（實驗控制）</a></li>
+<li><a href="#3">3. 為什麼要加微基準</a></li>
+<li><a href="#4-performance-modelitem-11">4. 和 performance model（Item 11）的關係</a></li>
+<li><a href="#5">5. 限制</a></li>
+</ul>
+</li>
+<li><a href="#121-risc-v-gemm-mobilenet">項目 12.1 -- 在開源 RISC-V 核心上跑通相同的 GEMM / MobileNet 工作負載</a><ul>
+<li><a href="#_1">跑通了哪些</a></li>
+<li><a href="#_2">怎麼跑</a></li>
+<li><a href="#_3">遇到的問題</a></li>
+<li><a href="#_4">證據</a></li>
+</ul>
+</li>
+<li><a href="#122-cycle-ipc">項目 12.2 -- 回報該核心上的 cycle 數／IPC，與自己的設計並列比較</a><ul>
+<li><a href="#_5">微基準（同一個組合語言檔）</a></li>
+<li><a href="#_6">對照實驗</a></li>
+<li><a href="#_7">證據</a></li>
+</ul>
+</li>
+<li><a href="#123-">項目 12.3 -- 附上差異的根因分析</a><ul>
+<li><a href="#_8">第一步：精確的帳（沒有推論）</a></li>
+<li><a href="#gemm">第二步：用 GEMM 內迴圈看每一拍</a></li>
+<li><a href="#_9">第三步：一個一個原因驗證</a></li>
+<li><a href="#_10">結論</a></li>
+<li><a href="#_11">修正紀錄（先前寫錯、已改正）</a></li>
+<li><a href="#_12">限制</a></li>
+<li><a href="#_13">證據</a></li>
+</ul>
+</li>
+<li><a href="#presentation">Presentation</a></li>
+</ul>
+</div>
+<h2 id="microarchitecture-diagram">Microarchitecture Diagram</h2>
+<p>三顆核心並排，只畫和 cycle 數有關的部分。Own 的完整圖在 repo 的 <code>rtl/microarch_diagram.svg</code>。</p>
+<table>
+<thead>
+<tr>
+<th></th>
+<th>Own（團隊 soc_top）</th>
+<th>Rocket（v1.6 DefaultRV32Config）</th>
+<th>CVA6（profile_perf32_axi，對齊成單發射）</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td>管線</td>
+<td>5 級 in-order</td>
+<td>5 級 in-order</td>
+<td>6 級；issue / commit 寬度改成 1</td>
+</tr>
+<tr>
+<td>指令來源</td>
+<td>128 KiB scratchpad，1 拍</td>
+<td>L1 I-cache 16 KiB</td>
+<td>L1 I-cache 16 KiB + 4 格 instr queue</td>
+</tr>
+<tr>
+<td>分支</td>
+<td>predict-not-taken，EX 解，taken 付 2 拍</td>
+<td>BTB 28 + BHT + RAS 6，IF 就轉向</td>
+<td>BHT 256、BTB 0、RAS 2，ID 解，猜 taken 付 1 拍</td>
+</tr>
+<tr>
+<td>乘法</td>
+<td>單拍組合乘法器</td>
+<td>MulDiv 迭代：<code>mulUnroll = 8</code>，32 bit 要 4 輪</td>
+<td>單級乘法 + 輸出暫存器</td>
+</tr>
+<tr>
+<td>D-cache</td>
+<td>16 KiB / 64 B / 4-way，write-back + allocate</td>
+<td>16 KiB / 64 B / 4-way，write-back</td>
+<td>16 KiB / 64 B / 4-way（HPDcache），write-through + 8 格 write buffer</td>
+</tr>
+<tr>
+<td>主記憶體</td>
+<td><code>mem_model.sv</code>，首 word 10 拍</td>
+<td>TileLink 模擬記憶體</td>
+<td>AXI 模擬記憶體</td>
+</tr>
+</tbody>
+</table>
+<p>✍️ 平台上請貼這張表或改畫成 SVG，並附 <code>rtl/microarch_diagram.svg</code> 的 repo 路徑。</p>
+<h2 id="design-document">Design Document</h2>
+<h3 id="1">1. 要回答的問題</h3>
+<p>REQ-12 要的不是「誰比較快」，而是：<strong>同樣的指令，為什麼要花不同的 cycle 數</strong>。因此整個實驗的設計原則是把可以控制的變因全部固定，只留下微架構本身的差異。</p>
+<h3 id="2">2. 怎麼讓比較公平（實驗控制）</h3>
+<table>
+<thead>
+<tr>
+<th>變因</th>
+<th>怎麼固定</th>
+<th>怎麼確認</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td>程式</td>
+<td>三顆核心連結<strong>同一個</strong> <code>kernel.o</code>（RV32IM），只換各自的 crt0、linker script 與結束程序</td>
+<td><code>run.py</code> 檢查三邊的 kernel 指令數相同（GEMM 32³ 都是 236,717）</td>
+</tr>
+<tr>
+<td>量測區間</td>
+<td>從 kernel 第一條指令 retire 到 <code>ret</code> retire（含）</td>
+<td>啟動與結束處理不算，三邊同一個定義</td>
+</tr>
+<tr>
+<td>正確性</td>
+<td>每次執行都和 host golden 比</td>
+<td>Own 比輸出區 diff；開源核心比輸出的 hash</td>
+</tr>
+<tr>
+<td>D-cache 大小</td>
+<td>三邊都 16 KiB / 64 B / 4-way</td>
+<td>設定檔與 <code>aligned_target.json</code></td>
+</tr>
+<tr>
+<td>發射寬度</td>
+<td>CVA6 預設是雙發射，改成 1 issue / 1 commit</td>
+<td><code>prepare_aligned_target.py</code> 只改 <code>SuperscalarEn</code>、<code>NrCommitPorts</code> 與 cache 參數</td>
+</tr>
+<tr>
+<td>版本</td>
+<td>Rocket 固定 <code>v1.6</code>；CVA6 的 ref 是 <code>main</code>，每次執行把實際的 commit 記在 <code>accepted.json</code></td>
+<td>checkpoint 的原始碼與工具雜湊值</td>
+</tr>
+</tbody>
+</table>
+<p><strong>固定不了的</strong>：寫入策略、分支預測器、乘法器、指令記憶體、匯流排。這些正是要分析的差異，所以不去改它，而是在 12.3 一個一個拆。</p>
+<h3 id="3">3. 為什麼要加微基準</h3>
+<p>workload 的 cycle 混合了所有效果。為了把它們分開，另外寫了 10 個只測一件事的小程式：</p>
+<ul>
+<li>MUL ×32 / ×128，各有相依、不相依兩版</li>
+<li>load-use 間隔 0 / 1 / 2 / 4</li>
+<li>forward branch，taken 與 not taken</li>
+</ul>
+<p>四類實驗（workload、微基準、cache 單因子、CVA6 雙發射）都用同一套流程與檢查。</p>
+<h3 id="4-performance-modelitem-11">4. 和 performance model（Item 11）的關係</h3>
+<p>開源核心只能看到「哪個 cycle retire 了哪條指令」，看不到內部停頓的原因。Own 這邊有已驗證的 performance model（Item 11，RTL 與 model 每個計數器都相同），可以做兩件事：</p>
+<ul>
+<li>把 Own 的 cycle 拆成指令、分支 flush、記憶體 stall。</li>
+<li>把 model 的一個元件換成開源核心的做法，看能不能重建它的 cycle 數。</li>
+</ul>
+<p>這是推論的工具，不是量測：重建得上只代表這組解釋說得通。</p>
+<h3 id="5">5. 限制</h3>
+<ul>
+<li>只比 cycle 數，不比頻率、面積、功耗或實際執行時間。</li>
+<li>量測的是 kernel 區間，不是整個網路的端到端推論。MobileNet / ResNet18 的列是單一 operator。</li>
+<li>Rocket / CVA6 的 retire 空洞沒有分類。它們的 commit trace 沒有 cache 或 stall 訊號，所以只能說「多少拍沒有 retire」，不能說是什麼原因。</li>
+</ul>
+<h2 id="121-risc-v-gemm-mobilenet">項目 12.1 -- 在開源 RISC-V 核心上跑通相同的 GEMM / MobileNet 工作負載</h2>
+<h3 id="_1">跑通了哪些</h3>
+<p>8 個 workload 全部在三顆核心上跑完並通過 golden：</p>
+<ul>
+<li>GEMM 8³、32³、64³、37×29×41</li>
+<li>MobileNet depthwise、pointwise（8×8、16 通道）</li>
+<li>ResNet18 conv3x3（8×8、8 通道、stride 1、padding 1）、resadd（N = 1,024）</li>
+</ul>
+<p>另外還有：</p>
+<ul>
+<li>10 個微基準</li>
+<li>GEMM 32³ 的 cache 掃描：capacity、line size、associativity 各 3 點</li>
+<li>CVA6 雙發射的對照</li>
+</ul>
+<h3 id="_2">怎麼跑</h3>
+<pre><code class="language-bash">bash optional/vs_opensource/CVA6/setup_cva6.sh          # 一次：固定版本的工具鏈
+bash optional/vs_opensource/rocket/setup_rocket.sh
+python3 optional/vs_opensource/test_submission.py       # 不需要模擬器的檢查
+bash optional/vs_opensource/run.sh all --root optional/vs_opensource/results_final
+bash optional/vs_opensource/run.sh report --root optional/vs_opensource/results_final_v2 --require-complete
+</code></pre>
+<p><code>run.py</code> 接受一次執行之前，會檢查五件事：</p>
+<ul>
+<li>共用的 object 檔確實相同</li>
+<li>host golden 通過</li>
+<li>kernel 指令數一致</li>
+<li>cache 讀回正確</li>
+<li>沒有 trap 或 debug 干擾</li>
+</ul>
+<p><code>report --require-complete</code> 必須印出 <code>pending=0</code>。</p>
+<h3 id="_3">遇到的問題</h3>
+<ul>
+<li><strong>CVA6 預設是雙發射。</strong> 直接比會把「發射寬度」混進來，所以對齊成單發射。雙發射另外當成一個對照實驗（見 12.2）。</li>
+<li><strong>Own 的 cache 是 write-back。</strong> 比對輸出之前要先把髒的 line 寫回去，Item 12 的 wrapper 會在比對前做 flush。</li>
+<li><strong>開源核心沒有 <code>stats.json</code>。</strong> 只能從 retire trace 算 cycle，所以量測區間定義成「第一條 retire 到 <code>ret</code> retire」。</li>
+</ul>
+<h3 id="_4">證據</h3>
+<ul>
+<li><code>optional/vs_opensource/README.md</code>、<code>run.py</code>、<code>run.sh</code>、<code>CVA6/</code>、<code>rocket/</code>、<code>own/</code></li>
+<li><code>REPORT.md</code>、<code>results.csv</code>、各 case 的 <code>environment.md</code> / <code>accepted.json</code></li>
+<li>✍️ 截圖：<code>report --require-complete</code> 的 <code>pending=0</code>、一個 case 的 golden 通過紀錄</li>
+</ul>
+<h2 id="122-cycle-ipc">項目 12.2 -- 回報該核心上的 cycle 數／IPC，與自己的設計並列比較</h2>
+<p>D-cache 三邊都是 16 KiB / 64 B / 4-way，CVA6 為單發射。IPC = 指令數 ÷ cycle。</p>
+<table>
+<thead>
+<tr>
+<th>workload</th>
+<th style="text-align: right;">指令</th>
+<th style="text-align: right;">Own cycle</th>
+<th style="text-align: right;">Own IPC</th>
+<th style="text-align: right;">Rocket cycle</th>
+<th style="text-align: right;">Rocket IPC</th>
+<th style="text-align: right;">CVA6 cycle</th>
+<th style="text-align: right;">CVA6 IPC</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td>GEMM 8³</td>
+<td style="text-align: right;">4,091</td>
+<td style="text-align: right;">5,321</td>
+<td style="text-align: right;">0.769</td>
+<td style="text-align: right;">7,405</td>
+<td style="text-align: right;">0.552</td>
+<td style="text-align: right;">5,151</td>
+<td style="text-align: right;">0.794</td>
+</tr>
+<tr>
+<td>GEMM 32³</td>
+<td style="text-align: right;">236,717</td>
+<td style="text-align: right;">305,579</td>
+<td style="text-align: right;">0.775</td>
+<td style="text-align: right;">413,330</td>
+<td style="text-align: right;">0.573</td>
+<td style="text-align: right;">277,570</td>
+<td style="text-align: right;">0.853</td>
+</tr>
+<tr>
+<td>GEMM 64³</td>
+<td style="text-align: right;">1,864,013</td>
+<td style="text-align: right;">3,150,892</td>
+<td style="text-align: right;">0.592</td>
+<td style="text-align: right;">3,488,395</td>
+<td style="text-align: right;">0.534</td>
+<td style="text-align: right;">2,332,127</td>
+<td style="text-align: right;">0.799</td>
+</tr>
+<tr>
+<td>GEMM 37×29×41</td>
+<td style="text-align: right;">315,739</td>
+<td style="text-align: right;">408,117</td>
+<td style="text-align: right;">0.774</td>
+<td style="text-align: right;">552,454</td>
+<td style="text-align: right;">0.572</td>
+<td style="text-align: right;">368,623</td>
+<td style="text-align: right;">0.857</td>
+</tr>
+<tr>
+<td>MobileNet dw</td>
+<td style="text-align: right;">89,460</td>
+<td style="text-align: right;">110,776</td>
+<td style="text-align: right;">0.808</td>
+<td style="text-align: right;">153,614</td>
+<td style="text-align: right;">0.582</td>
+<td style="text-align: right;">100,332</td>
+<td style="text-align: right;">0.892</td>
+</tr>
+<tr>
+<td>MobileNet pw</td>
+<td style="text-align: right;">123,404</td>
+<td style="text-align: right;">158,278</td>
+<td style="text-align: right;">0.780</td>
+<td style="text-align: right;">215,211</td>
+<td style="text-align: right;">0.573</td>
+<td style="text-align: right;">147,289</td>
+<td style="text-align: right;">0.838</td>
+</tr>
+<tr>
+<td>ResNet18 conv3x3</td>
+<td style="text-align: right;">293,880</td>
+<td style="text-align: right;">369,842</td>
+<td style="text-align: right;">0.795</td>
+<td style="text-align: right;">513,375</td>
+<td style="text-align: right;">0.572</td>
+<td style="text-align: right;">359,923</td>
+<td style="text-align: right;">0.817</td>
+</tr>
+<tr>
+<td>ResNet18 resadd</td>
+<td style="text-align: right;">9,225</td>
+<td style="text-align: right;">14,599</td>
+<td style="text-align: right;">0.632</td>
+<td style="text-align: right;">15,179</td>
+<td style="text-align: right;">0.608</td>
+<td style="text-align: right;">11,352</td>
+<td style="text-align: right;">0.813</td>
+</tr>
+</tbody>
+</table>
+<p><strong>怎麼讀</strong>：8 個 workload 都是 CVA6 最少、Rocket 最多。Own 比 CVA6 多 2.76%（conv3x3）到 35.11%（GEMM 64³）。因為三邊指令數相同，IPC 的比較和 cycle 的比較是同一件事。</p>
+<h3 id="_5">微基準（同一個組合語言檔）</h3>
+<table>
+<thead>
+<tr>
+<th>微基準</th>
+<th style="text-align: right;">指令</th>
+<th style="text-align: right;">Own</th>
+<th style="text-align: right;">Rocket</th>
+<th style="text-align: right;">CVA6</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td>MUL ×32 相依</td>
+<td style="text-align: right;">38</td>
+<td style="text-align: right;">64</td>
+<td style="text-align: right;">298</td>
+<td style="text-align: right;">80</td>
+</tr>
+<tr>
+<td>MUL ×128 相依</td>
+<td style="text-align: right;">134</td>
+<td style="text-align: right;">160</td>
+<td style="text-align: right;">908</td>
+<td style="text-align: right;">296</td>
+</tr>
+<tr>
+<td>MUL ×128 不相依</td>
+<td style="text-align: right;">134</td>
+<td style="text-align: right;">160</td>
+<td style="text-align: right;">908</td>
+<td style="text-align: right;">295</td>
+</tr>
+<tr>
+<td>load-use 間隔 0</td>
+<td style="text-align: right;">134</td>
+<td style="text-align: right;">224</td>
+<td style="text-align: right;">531</td>
+<td style="text-align: right;">312</td>
+</tr>
+<tr>
+<td>load-use 間隔 1</td>
+<td style="text-align: right;">198</td>
+<td style="text-align: right;">224</td>
+<td style="text-align: right;">731</td>
+<td style="text-align: right;">449</td>
+</tr>
+<tr>
+<td>forward branch not taken</td>
+<td style="text-align: right;">197</td>
+<td style="text-align: right;">223</td>
+<td style="text-align: right;">712</td>
+<td style="text-align: right;">437</td>
+</tr>
+<tr>
+<td>forward branch taken</td>
+<td style="text-align: right;">133</td>
+<td style="text-align: right;">287</td>
+<td style="text-align: right;">814</td>
+<td style="text-align: right;">669</td>
+</tr>
+</tbody>
+</table>
+<ul>
+<li><strong>MUL 每條多幾拍。</strong> 128 條比 32 條多 96 條，所以每條的差 = (128 條的 cycle − 32 條的 cycle) ÷ 96：</li>
+<li>Own：(160 − 64) ÷ 96 = 1.0</li>
+<li>Rocket：(908 − 298) ÷ 96 ≈ 6.35</li>
+<li>CVA6：(296 − 80) ÷ 96 = 2.25</li>
+</ul>
+<p>區間裡也有取指令與存結果的開銷，所以這是「每多一條 MUL 多付多少」，不是純粹的乘法器延遲。
+- <strong>load-use。</strong> Own 從間隔 0 到 1 多了 64 條指令，cycle 卻不變（224）：多出來的指令剛好填掉 load-use 的空拍。</p>
+<h3 id="_6">對照實驗</h3>
+<table>
+<thead>
+<tr>
+<th>實驗（GEMM 32³）</th>
+<th>結果</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td>CVA6 雙發射 / 雙 commit</td>
+<td>277,570 → 210,218（−24.26%），比 Own 少 31.21%</td>
+</tr>
+<tr>
+<td>Rocket 關掉 BTB / BHT / RAS</td>
+<td>413,330 → 505,262（+22.24%）</td>
+</tr>
+<tr>
+<td>CVA6 BHT 256 → 0（BTB 0、RAS 2 不變）</td>
+<td>277,570 → 277,570（+0.00%）</td>
+</tr>
+<tr>
+<td>capacity 4 → 8 → 16 KiB</td>
+<td>Own 471,684 → 308,903 → 305,579；Rocket 526,853 → 418,712 → 413,330；CVA6 330,506 → 277,570 → 277,570</td>
+</tr>
+</tbody>
+</table>
+<h3 id="_7">證據</h3>
+<ul>
+<li><code>optional/vs_opensource/REPORT.md</code> 第 1~7 節、<code>results.csv</code>、<code>diagnostics.json</code></li>
+<li>✍️ 截圖：REPORT 第 1 節總表</li>
+</ul>
+<h2 id="123-">項目 12.3 -- 附上差異的根因分析</h2>
+<h3 id="_8">第一步：精確的帳（沒有推論）</h3>
+<p>指令數相同，所以差距全部在「沒有 retire 的 cycle」。</p>
+<table>
+<thead>
+<tr>
+<th>GEMM 32³</th>
+<th style="text-align: right;">總 cycle</th>
+<th style="text-align: right;">retire</th>
+<th style="text-align: right;">沒 retire</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td>Own</td>
+<td style="text-align: right;">305,579</td>
+<td style="text-align: right;">236,717</td>
+<td style="text-align: right;">68,862</td>
+</tr>
+<tr>
+<td>Rocket</td>
+<td style="text-align: right;">413,330</td>
+<td style="text-align: right;">236,717</td>
+<td style="text-align: right;">176,613</td>
+</tr>
+<tr>
+<td>CVA6</td>
+<td style="text-align: right;">277,570</td>
+<td style="text-align: right;">236,717</td>
+<td style="text-align: right;">40,853</td>
+</tr>
+</tbody>
+</table>
+<p>Own 的 68,862 可以再拆（RTL 每拍取樣，類別互斥）：</p>
+<ul>
+<li>記憶體 stall 3,328</li>
+<li>其他沒 retire 65,534 = 2 × 32,767 個 taken branch</li>
+</ul>
+<p>兩項相加：3,328 + 65,534 = 68,862。Own 的差距幾乎全部是分支。</p>
+<h3 id="gemm">第二步：用 GEMM 內迴圈看每一拍</h3>
+<p>內迴圈 7 條指令，執行 32,768 次：</p>
+<pre><code>lw   a4,0(a3)
+lw   a1,0(a5)
+addi a5,a5,128
+addi a3,a3,4
+mul  a4,a4,a1
+add  a2,a2,a4
+bne  a5,a0,loop
+</code></pre>
+<table>
+<thead>
+<tr>
+<th>核心</th>
+<th style="text-align: right;">每圈約幾拍</th>
+<th>多出來的在哪</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td>Own</td>
+<td style="text-align: right;">9.3</td>
+<td>7 條指令 + taken <code>bne</code> 的 2 拍 flush</td>
+</tr>
+<tr>
+<td>CVA6</td>
+<td style="text-align: right;">約 8.5</td>
+<td>預測 taken 的 <code>bne</code> 在 ID 轉向，1 拍</td>
+</tr>
+<tr>
+<td>Rocket</td>
+<td style="text-align: right;">12.6</td>
+<td>BTB 讓分支幾乎 0 拍，但 MUL 多約 5.35 拍</td>
+</tr>
+</tbody>
+</table>
+<h3 id="_9">第三步：一個一個原因驗證</h3>
+<p><strong>CVA6 為什麼比 Own 快：分支，不是記憶體。</strong></p>
+<ul>
+<li>把 performance model 的前端換成 CVA6 的做法（<code>--bp cva6</code>：BHT、沒有 BTB、在 ID 轉向），Own 的 GEMM 32³ 從 305,582 變成約 273,907，CVA6 實測 277,570（差 −1.3%）。</li>
+<li>反過來的證據：把 CVA6 的 BHT 關掉，cycle 完全不變（277,570）。GEMM 的迴圈分支用 backward-taken 規則就猜得對，BHT 沒有額外貢獻，和 Item 14 的結果一致。</li>
+<li>記憶體方面，Own 在 GEMM 32³ 只有 128 次 miss、3,328 拍 stall，量級太小，不能解釋差距。</li>
+<li>GEMM 64³ 不同：Own 有 762,593 拍記憶體 stall。CVA6 是 write-through 加 write buffer，用 model 換寫入策略可以重現 CVA6「8 KiB = 16 KiB」的現象。</li>
+</ul>
+<p><strong>Rocket 為什麼最慢：MUL。</strong></p>
+<ul>
+<li>Rocket v1.6 的 <code>WithRV32</code> 設定 <code>mulUnroll = 8</code>：每拍算 8 bit，32 bit 要 4 輪（<code>Multiplier.scala</code> 的 <code>minMulLatency = w / mulUnroll</code>），再加上回寫的 1 拍與取指令的開銷。這和微基準量到的每條約 6.35 拍一致。</li>
+<li>分支方面，Rocket 有 BTB，在 IF 就轉向。關掉預測器多 91,932 拍，約每個 taken branch 2.8 拍，代表預設時分支幾乎不花錢。</li>
+<li>用 model 重建：BTB 前端（<code>--bp bht</code>）加上每個 MUL 多 5~5.35 拍，得到 406,008~417,476，實測 413,330 落在範圍內（−1.8%~+1.0%）。</li>
+</ul>
+<h3 id="_10">結論</h3>
+<table>
+<thead>
+<tr>
+<th>對比</th>
+<th>主要原因</th>
+<th>證據強度</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td>Own vs CVA6（GEMM 32³）</td>
+<td>Own 每個 taken branch 付 2 拍；CVA6 在 ID 預測，付 1 拍</td>
+<td>model 重建 −1.3%；CVA6 BHT 關掉不變</td>
+</tr>
+<tr>
+<td>Own vs CVA6（GEMM 64³）</td>
+<td>加上 Own 的 write-back + allocate 在 4 KiB 以下的 cache 壓力</td>
+<td>Own 的 stall 計數是量測；CVA6 內部 stall 看不到</td>
+</tr>
+<tr>
+<td>Own vs Rocket</td>
+<td>Rocket 的迭代乘法器每條 MUL 多約 5 拍，蓋過它在分支上的優勢</td>
+<td>原始碼 + 微基準 + model 重建在 ±2% 內</td>
+</tr>
+</tbody>
+</table>
+<h3 id="_11">修正紀錄（先前寫錯、已改正）</h3>
+<ul>
+<li>CVA6 的實測值曾寫成「落在 model 上下界之間」。實際是<strong>低於下界</strong>（下界 283,128，實測 277,570）。</li>
+<li>CVA6 乘法器曾寫成「2 級 pipeline」。原始碼是單級乘法加輸出暫存器（<code>multiplier.sv</code> 的 <code>mult_result_q</code>，註解寫 single stage version）。</li>
+<li>Rocket 的分支代價曾寫「約 3 拍」，改成約 2.7~2.8 拍。</li>
+<li><code>--bp bht</code> 曾被標成 CVA6，實際是有 BTB 的前端，對應的是 Rocket。</li>
+</ul>
+<h3 id="_12">限制</h3>
+<ul>
+<li>只驗證了 GEMM 32³ 一個 workload 的重建；其他 workload 只有精確的帳，沒有歸因。</li>
+<li>重建得上只證明這組解釋說得通，不證明是唯一解。</li>
+<li>重建用到的 <code>--mul-cycles</code>、<code>--profile-region</code> 還在個人分支，沒有合併進團隊 repo。</li>
+<li>頻率：Own 的 STA 最慢路徑約 1.885 ns（加 setup 約 1.925 ns），而且就在乘法器上。Rocket 迭代乘法器的目的就是縮短這條路徑，換更高頻率。所以 cycle 數少不等於實際執行比較快，這份比較不做這個結論。</li>
+</ul>
+<h3 id="_13">證據</h3>
+<ul>
+<li><code>optional/vs_opensource/REPORT.md</code>「Kernel-scoped diagnostic evidence」與第 2~7 節、<code>diagnostics.json</code></li>
+<li>詳細推導與每個數字的來源：<a href="item12.html">Item 12 檢查頁</a>、<a href="teacher-questions.html">老師質疑的原文與來源</a></li>
+</ul>
+<h2 id="presentation">Presentation</h2>
+<p>✍️ 錄完後貼 YouTube：<code>{%youtube &lt;影片 ID&gt; %}</code></p>
+<p>建議大綱：</p>
+<ol>
+<li>先講怎麼讓比較公平：同一個 <code>kernel.o</code>、指令數相同、單發射。</li>
+<li>給總表。</li>
+<li>用 GEMM 內迴圈 7 條指令解釋每圈拍數。</li>
+<li>CVA6 差在分支（BHT 關掉不變），Rocket 差在 MUL（6.35 拍）。</li>
+<li>講「我們寫錯又改正」的四件事。</li>
+<li>最後講頻率：cycle 少不代表比較快。</li>
+</ol></main>
+<footer class="wrap">Generated by <code>scripts/build_design_notes.py</code> in the course repo. Results only; paths refer to the team's private repository.</footer>
+</body>
+</html>
