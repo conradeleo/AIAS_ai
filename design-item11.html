@@ -233,7 +233,7 @@ nav.notes a.here { background:var(--block); color:#fff; border-color:var(--block
 <ol>
 <li><strong>預測（11/02，<code>results/DESIGN_SPACE.md</code> B 節）</strong>：在 RTL 還只有 <code>nt</code> 時，model 就算出 GEMM 32³ 用 <code>btfn</code> 從 308,421 降到 276,743（1.11×），<code>perfect</code> 是 240,831（1.28×，上限）。同一節也預測了為什麼 btfn 對 3×3 conv 只有 1.02×：內層迴圈只跑 3 次，約三分之一的 backward branch 會落空，而 padding 檢查是常跳的 forward branch。</li>
 <li><strong>實作（<code>rtl/bp_config.json</code>）</strong>：RTL 依 model 的 <code>btfn</code> 與 <code>cva6</code> 元件實作。</li>
-<li><strong>驗證（11/27）</strong>：<code>bp</code> suite 7 種預測器設定 × 70 個程式，490 / 490 逐計數器相同；<code>cva6</code> 在 12 種 cache 設定下 828 / 828 相同。所以實作拿到的改善就是 model 預測的改善。</li>
+<li><strong>驗證（11/27）</strong>：<code>bp</code> suite 7 種預測器設定 × 70 個程式，490 / 490 逐計數器相同（組員之後加了 <code>bp_stalls</code>，最新為 7 × 71 = 497 / 497，見 Item 14 頁）；<code>cva6</code> 在 12 種 cache 設定下 828 / 828 相同。所以實作拿到的改善就是 model 預測的改善。</li>
 <li><strong>回答 14.4 「理論上最多拿回多少」</strong>：只有 model 能提供 <code>perfect</code>（上限）與 <code>BHT + BTB</code>（RTL 沒有的前端）。GEMM 32³ 在預設 cache 下：<code>nt</code> 313,465、<code>cva6</code> 281,789（1.112×）、<code>BHT + BTB</code> 248,005（1.264×）、<code>perfect</code> 245,875（1.275×）（<code>perf/branch_prediction/REPORT.md</code>）。剩下的差距主要是沒有 BTB 所付的 34,849 個 ID 空拍，不是方向預測不準。</li>
 <li><strong>補 RTL 沒有的計數器</strong>：RTL 只輸出 EX / ID redirect 總數，Item 14 report 裡「條件分支 / JAL / return / 其他 JALR」的分類是 model 給的；因為 model 與 RTL 在每個計數器上相同，這個分類才可信。</li>
 </ol>

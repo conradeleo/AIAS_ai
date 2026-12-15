@@ -68,449 +68,581 @@ nav.notes a.here { background:var(--block); color:#fff; border-color:var(--block
 <div class="toc">
 <ul>
 <li><a href="#microarchitecture-diagram">Microarchitecture Diagram</a></li>
-<li><a href="#design-document">Design Document</a><ul>
-<li><a href="#1-cycle">1. 為什麼做分支預測：先看 cycle 花在哪</a></li>
-<li><a href="#2-performance-model">2. 先在 performance model 比較，再決定實作什麼</a></li>
-<li><a href="#3">3. 設計決策與取捨</a></li>
-<li><a href="#4">4. 限制</a></li>
+<li><a href="#design-document">Design Document</a></li>
+<li><a href="#141-">項目 14.1 -- 分支預測器已實作</a><ul>
+<li><a href="#_1">限制與待辦</a></li>
 </ul>
 </li>
-<li><a href="#141-stall-on-branch">項目 14.1 -- 加入分支預測器取代 stall-on-branch</a><ul>
-<li><a href="#_1">改了什麼</a></li>
-<li><a href="#_2">控制訊號的優先序</a></li>
-<li><a href="#_3">怎麼用</a></li>
-<li><a href="#_4">證據</a></li>
+<li><a href="#142-rtl-31-host-golden">項目 14.2 -- 加入預測器後 RTL 仍然正確（與項目 3.1 相同的 host-golden 三方比對）</a></li>
+<li><a href="#143-">項目 14.3 -- 預測準確率回報</a><ul>
+<li><a href="#_2">條件分支方向準確率（預測正確的比例）</a></li>
+<li><a href="#return-ras-bp_calls3">Return 與 RAS（以 bp_calls，3 層巢狀為例）</a></li>
 </ul>
 </li>
-<li><a href="#142-rtl">項目 14.2 -- 加入預測器後 RTL 仍然正確</a><ul>
-<li><a href="#_5">證據</a></li>
+<li><a href="#144-in-order-baseline-cycle">項目 14.4 -- 相對於 in-order baseline 的 cycle 數改善</a><ul>
+<li><a href="#_3">核對結果：恆等式</a></li>
 </ul>
 </li>
-<li><a href="#143-">項目 14.3 -- 回報預測準確率</a><ul>
-<li><a href="#_6">條件分支的方向準確率</a></li>
-<li><a href="#return-bp_calls">return 預測（bp_calls，自己寫的測試）</a></li>
-<li><a href="#_7">證據</a></li>
-</ul>
-</li>
-<li><a href="#144-in-order-baseline-cycle">項目 14.4 -- 回報相對於 in-order baseline 的 cycle 數改善</a><ul>
-<li><a href="#cycle-cache-64-kib-64-b-4-waylat-10">cycle 數（預設 cache 64 KiB / 64 B / 4-way，LAT 10）</a></li>
-<li><a href="#cycle-breakdown-5">和原本的 cycle breakdown 對得上嗎（檢核指南 #5）</a></li>
-<li><a href="#cache">和 cache 的關係</a></li>
-<li><a href="#_8">證據</a></li>
-</ul>
-</li>
+<li><a href="#performance-model-item-11">補充：用 performance model 對照理論上限（Item 11）</a></li>
 <li><a href="#presentation">Presentation</a></li>
 </ul>
 </div>
 <h2 id="microarchitecture-diagram">Microarchitecture Diagram</h2>
-<p>在 M8 / M12 的 5 級管線上，只在 <strong>ID</strong> 加了預測器，其他級不變。完整圖：<code>rtl/microarch_diagram.svg</code>。</p>
+<p>完整的圖在 repo：<code>rtl/microarch_diagram_item14.svg</code>（課程平台上的版本需要登入才看得到，這裡只畫改動的部分）。</p>
 <pre><code>PC → IF → IF/ID → ID → ID/EX → EX → EX/MEM → MEM → MEM/WB → WB
 
 ID（新增）
-  BHT   256 × 2 bit，無 tag，index = pc[9:2]
-  RAS   2 層，存 pc + 4
+  BHT   BHT_ENTRIES 個 2-bit counter，無 tag，index = pc[2 +: log2(N)]
+  RAS   RAS_DEPTH 層（預設 2），存 pc + 4
   目標  pc + imm（從指令本身算，不需要 BTB）
-  猜 taken → id_redirect：PC ← 預測目標，IF/ID 塞 bubble（1 拍）
+  猜 taken → id_redirect：PC ← id_target，IF/ID 插 bubble（1 拍）
 
-EX（原有，改成只在猜錯時動作）
-  比對實際結果 → 猜錯才 redirect：PC ← 正確位址，flush IF/ID、ID/EX（2 拍）
-  每個條件分支離開 EX 時訓練 BHT：taken +1 / not taken −1（飽和）
+EX（原有，改成只在預測錯時動作）
+  預測錯才 redirect：PC ← 正確位址，flush IF/ID、ID/EX（2 拍）
+  每個條件分支在 EX 訓練 BHT：taken +1 / not-taken −1（飽和）
 </code></pre>
+<h2 id="design-document">Design Document</h2>
+<p>設計說明寫在下面 14.1（動機、三種模式、BHT、RAS、資料通路與控制、成本模型、限制）；完整版在 repo 的 <code>rtl/DESIGN.md</code> 第 2 節與 <code>perf/branch_prediction/README.md</code>。</p>
+<h2 id="141-">項目 14.1 -- 分支預測器已實作</h2>
+<p><strong>設計文件位置</strong>：<code>rtl/DESIGN.md</code> 第 2 節（control hazards、BHT、RAS），加上 <code>perf/branch_prediction/README.md</code>。Microarchitecture diagram 是 <code>rtl/microarch_diagram_item14.svg</code>，舊版沒有動。</p>
+<p><strong>動機</strong>：原本 branch、JAL、JALR 都在 EX resolve，taken 時 flush IF/ID 和 ID/EX，損失 2 cycles。</p>
+<p><strong>三種模式</strong>（<code>rtl/bp_config.json</code>，對應 Verilator 的 <code>BP_MODE</code>）：</p>
 <table>
 <thead>
 <tr>
-<th>模式（<code>rtl/bp_config.json</code>）</th>
-<th><code>BP_MODE</code></th>
+<th>模式</th>
 <th>行為</th>
 </tr>
 </thead>
 <tbody>
 <tr>
-<td><code>nt</code>（預設 = 必做的 baseline）</td>
-<td>0</td>
-<td>全部猜不跳，EX 解，taken 付 2 拍</td>
+<td><code>nt</code>（預設）</td>
+<td>不預測，一律 not-taken，在 EX resolve（M8 原本的行為）</td>
 </tr>
 <tr>
 <td><code>btfn</code></td>
-<td>1</td>
-<td>ID 把 JAL 和往回跳的分支猜成 taken（1 拍），其餘猜不跳；JALR 不預測</td>
+<td>JAL 和 backward branch 在 ID 預測 taken（target = <code>pc + imm</code>），預測對只有 1 bubble；JALR 不預測</td>
 </tr>
 <tr>
 <td><code>cva6</code></td>
-<td>2</td>
-<td><code>btfn</code> + 256 項 BHT + 2 層 RAS，仿 CVA6 的 <code>BTBEntries = 0</code></td>
+<td><code>btfn</code> 加 BHT 和 RAS，設定與團隊的 CVA6 相同</td>
 </tr>
 </tbody>
 </table>
-<p>✍️ 平台上請貼 <code>rtl/microarch_diagram.svg</code>，並把上面這張 ID 階段的局部圖一起附上。</p>
-<h2 id="design-document">Design Document</h2>
-<h3 id="1-cycle">1. 為什麼做分支預測：先看 cycle 花在哪</h3>
-<p>M8 的 cycle breakdown 顯示，控制流是 in-order 核心最大的浪費。在預設 cache 下，<code>nt</code> 的分支 flush 佔多少（每次 EX redirect 2 拍）：</p>
-<table>
-<thead>
-<tr>
-<th>workload</th>
-<th style="text-align: right;"><code>nt</code> 總 cycle</th>
-<th style="text-align: right;">EX redirect</th>
-<th style="text-align: right;">flush cycle = 2 × redirect</th>
-<th style="text-align: right;">佔比</th>
-</tr>
-</thead>
-<tbody>
-<tr>
-<td>GEMM 32³</td>
-<td style="text-align: right;">313,465</td>
-<td style="text-align: right;">33,796</td>
-<td style="text-align: right;">67,592</td>
-<td style="text-align: right;">21.6%</td>
-</tr>
-<tr>
-<td>MobileNet 端到端</td>
-<td style="text-align: right;">25,868,332</td>
-<td style="text-align: right;">2,654,348</td>
-<td style="text-align: right;">5,308,696</td>
-<td style="text-align: right;">20.5%</td>
-</tr>
-<tr>
-<td>ResNet18 端到端</td>
-<td style="text-align: right;">36,133,593</td>
-<td style="text-align: right;">3,509,025</td>
-<td style="text-align: right;">7,018,050</td>
-<td style="text-align: right;">19.4%</td>
-</tr>
-</tbody>
-</table>
-<p>所以分支預測<strong>理論上最多</strong>能拿回約兩成。這是 14.4 要對照的上限。</p>
-<h3 id="2-performance-model">2. 先在 performance model 比較，再決定實作什麼</h3>
-<p>在 RTL 動手之前，先用 Item 11 的 model 比了 <code>nt</code> / <code>btfn</code> / <code>bht</code>（有 BTB）/ <code>perfect</code> 四種前端（<code>optional/perf_model/results/DESIGN_SPACE.md</code> B 節）。model 預測了兩件事：</p>
-<ul>
-<li><strong>GEMM</strong>：<code>btfn</code> 就能拿回將近一半的分支成本，因為內迴圈只有一個往回跳的分支。</li>
-<li><strong>conv3x3</strong>：<code>btfn</code> 只有 1.02×。kernel 迴圈只跑 3 次，約三分之一的往回跳分支會落空；padding 檢查是常跳的往前分支。這種情況需要 BHT。</li>
-</ul>
-<h3 id="3">3. 設計決策與取捨</h3>
-<table>
-<thead>
-<tr>
-<th>決策</th>
-<th>做法</th>
-<th>為什麼</th>
-<th>代價</th>
-</tr>
-</thead>
-<tbody>
-<tr>
-<td>在 ID 預測，不在 IF</td>
-<td>目標用指令裡的 <code>pc + imm</code> 算</td>
-<td>不需要 BTB，硬體小，也和開源 CVA6 設定一致（Item 12）</td>
-<td>猜 taken 還是付 1 拍 bubble</td>
-</tr>
-<tr>
-<td>BHT 沒有 tag</td>
-<td>256 × 2 bit，直接映射</td>
-<td>面積小；GEMM / operator 的熱分支很少</td>
-<td>不同分支可能共用計數器（16 項時 MobileNet 準確率掉 1.3 點）</td>
-</tr>
-<tr>
-<td>沒訓練過的項用 btfn 規則</td>
-<td>valid 位元區分</td>
-<td>第一次遇到的往回跳分支也能猜對</td>
-<td>第二次經過時計數器從 00 只到 01，仍猜不跳（GEMM 8³ 因此比 btfn 差 0.5 點）</td>
-</tr>
-<tr>
-<td>每個條件分支都訓練</td>
-<td>不只猜錯的才訓練</td>
-<td>標準 2-bit 飽和計數器的行為</td>
-<td>—</td>
-</tr>
-<tr>
-<td>RAS 在離開 ID 時 push / pop</td>
-<td>不在取指令時</td>
-<td>錯誤路徑上的指令一定會在同一拍被 EX flush，所以堆疊不會被污染</td>
-<td>和 CVA6（取指令時 push）不同</td>
-</tr>
-<tr>
-<td>讓 RTL 與 model 用同一組參數名</td>
-<td><code>--bp</code> / <code>--bht</code> / <code>--ras</code> 和 <code>bp_config.json</code> 同名</td>
-<td>每種設定都能逐計數器對照</td>
-<td>—</td>
-</tr>
-</tbody>
-</table>
-<p><strong>BHT 用 packed 陣列</strong>（<code>logic [N-1:0][1:0]</code>）：課程的 Verilator 不接受在 <code>for</code> 迴圈裡對 unpacked 陣列做延遲寫入。</p>
-<h3 id="4">4. 限制</h3>
-<ul>
-<li>沒有量面積與 ID 階段的時序：BHT 查表和 <code>pc + imm</code> 加法都在 PC mux 前面，可能影響頻率。</li>
-<li>猜 taken 但猜錯時，代價應該是總共 2 拍（ID bubble 和 flush 的一拍重疊）。這是從管線時序推的，沒有單獨量測，但 14.4 的帳可以間接確認（見下）。</li>
-<li>RTL 只輸出 EX / ID redirect 總數，分類（條件分支 / JAL / return / 其他 JALR）是 model 給的。model 與 RTL 在每個計數器上都相同，所以分類可信。</li>
-</ul>
-<h2 id="141-stall-on-branch">項目 14.1 -- 加入分支預測器取代 stall-on-branch</h2>
-<h3 id="_1">改了什麼</h3>
-<table>
-<thead>
-<tr>
-<th>commit</th>
-<th>內容</th>
-</tr>
-</thead>
-<tbody>
-<tr>
-<td><code>324a248</code></td>
-<td>Stage 1：<code>core.sv</code> 的 btfn、<code>bp_config.json</code>、<code>run_rtl_sim.sh</code> 傳參數給 Verilator、<code>stats.json</code> 加 <code>id_redirects</code>；<code>validate_vs_rtl.py</code> 加 <code>bp</code> suite</td>
-</tr>
-<tr>
-<td><code>cdfe612</code></td>
-<td>Stage 2：BHT；model 也在 ID 查表</td>
-</tr>
-<tr>
-<td><code>a206e6b</code></td>
-<td>Stage 3：RAS；新的自測 <code>verification/self_tests/bp_calls.c</code>（3 層巢狀、遞迴、函式指標、改寫 <code>ra</code> 的 return）</td>
-</tr>
-<tr>
-<td><code>d1954fb</code></td>
-<td><code>m12</code> 回歸測試跟著 <code>$BP_FILE</code> 跑</td>
-</tr>
-<tr>
-<td><code>e14598d</code></td>
-<td><code>perf/branch_prediction/</code> 的報告與資料</td>
-</tr>
-</tbody>
-</table>
-<h3 id="_2">控制訊號的優先序</h3>
-<p><code>id_redirect</code> 只在沒有更高優先的事件時生效：</p>
-<pre><code>mem_stall &gt; ex_stall &gt; redirect（EX，猜錯）&gt; ld_use &gt; id_redirect（ID，猜 taken）
-</code></pre>
-<p>EX 只在<strong>猜錯</strong>時 redirect：</p>
-<ul>
-<li>猜 taken 但沒跳</li>
-<li>ID 沒轉向的 JAL</li>
-<li>不是 return 的 JALR（從不預測）</li>
-<li>RAS 給的目標錯了</li>
-</ul>
-<p><code>halt</code> 偵測改用實際結果 <code>ex_cf_taken</code>：結束用的 <code>j .</code> 現在會被預測，EX 不再 redirect。</p>
-<h3 id="_3">怎麼用</h3>
-<pre><code class="language-bash">cat rtl/bp_config.json                       # {&quot;mode&quot;: &quot;nt&quot;, &quot;bht_entries&quot;: 256, &quot;ras_depth&quot;: 2}
-BP_FILE=cva6.json rtl/run_rtl_sim.sh prog.elf out/
-optional/perf_model/perf_model --bp cva6 --bht 256 --ras 2 prog.elf    # 同一組設定的 model
-</code></pre>
-<h3 id="_4">證據</h3>
-<ul>
-<li><code>rtl/src/core.sv</code>、<code>rtl/src/soc_top.sv</code>、<code>rtl/run_rtl_sim.sh</code>、<code>rtl/bp_config.json</code>、<code>rtl/DESIGN.md</code> 第 2 節</li>
-<li><code>perf/branch_prediction/README.md</code></li>
-<li>✍️ 截圖：<code>core.sv</code> 的 BHT 查表與訓練段落、<code>stats.json</code> 的 <code>id_redirects</code></li>
-</ul>
-<h2 id="142-rtl">項目 14.2 -- 加入預測器後 RTL 仍然正確</h2>
+<p><strong>BHT</strong>
+- direct-mapped、無 tag，<code>BHT_ENTRIES</code> 個 2-bit saturating counter，以 <code>pc[2 +: log2(N)]</code> 當 index，所以 index 相同的分支共用 counter。
+- 分支第一次出現時（entry 還沒有 valid）用 backward-taken 規則預測。
+- EX 看到真實結果後訓練（taken 加 1，not-taken 減 1，在 00 和 11 飽和），訓練對象是每一個條件分支，不只預測錯的。
+- counter 的 MSB 為 1 時預測 taken。</p>
+<p><strong>RAS</strong>（<code>RAS_DEPTH</code>，預設 2）
+- call（JAL/JALR 且 <code>rd</code> 為 x1/x5）push <code>pc + 4</code>。
+- return（JALR 且 <code>rs1</code> 為 x1/x5、<code>rs1 != rd</code>）pop，並在 ID redirect 到 stack 頂端。
+- push 和 pop 發生在指令離開 ID 時，所以 wrong-path 指令不會動到 stack。
+- stack 滿了丟掉最舊的 entry；預測錯誤後不修復 stack（與 CVA6 一致）。
+- 沒有 BTB，所以只有 return 能預測，其他 JALR 仍然付 2 cycles。</p>
+<p><strong>資料通路與控制</strong>
+- <code>id_pred_taken</code> 在 ID 計算，<code>id_redirect</code> 還要求沒有 <code>mem_stall</code>、<code>ex_stall</code>、EX redirect 和 load-use，否則由更高優先權的事件主導前端。
+- <code>id_redirect</code> 時 PC 載入 <code>id_target</code>，並丟掉後面剛 fetch 的那個字（IF/ID 插 bubble）。
+- <code>idex_pred_taken</code> 和 <code>idex_pred_pc</code> 隨指令進入 ID/EX。EX 只在<strong>預測錯誤</strong>時 redirect：branch 的結果與預測不同、JAL 沒被 ID 預測，或 JALR 沒被預測成同一個 target。
+- 預測 taken 但實際 not-taken 時，<code>redirect_pc = idex_pc + 4</code>。
+- 設定檢查：<code>BHT_ENTRIES</code> 必須是 2 的冪且 <code>cva6</code> 模式至少 2。<code>run_rtl_sim.sh</code> 先擋，<code>core.sv</code> 還有 elaboration-time <code>$error</code> 當第二道防線。</p>
+<p><strong>成本模型</strong>（RTL 實測，見 14.4）：預測對 1 cycle，預測錯 2 cycles，<code>nt</code> 下任何 taken 都是 2。</p>
+<h3 id="_1">限制與待辦</h3>
+<ol>
+<li><strong>只評估預測行為</strong>，沒有面積和 ID-stage 時序（BHT 查表、<code>pc + imm</code>、RAS top 到 PC mux 的路徑）的數據。</li>
+<li><strong>RAS 效果只在自製程式上量測</strong>，真實 workload 只有 2 到 32 次 return。</li>
+<li><strong>RTL 沒有 per-class counter</strong>，分類統計來自 model。</li>
+<li><strong>RAS 時機與 CVA6 不同</strong>：CVA6 在 fetch 時 push/pop，本設計在指令離開 ID 時做，所以 wrong-path 的 call 和 return 不會碰到 stack。</li>
+</ol>
+<h2 id="142-rtl-31-host-golden">項目 14.2 -- 加入預測器後 RTL 仍然正確（與項目 3.1 相同的 host-golden 三方比對）</h2>
+<p>「一致」的定義：同一個 ELF 跑在 RTL 和 perf model 上，<code>stats.json</code> 的每個計數器、7 欄位 commit log、輸出 tensor 和 host golden 全部相符。</p>
 <table>
 <thead>
 <tr>
 <th>檢查</th>
+<th>內容</th>
 <th>結果</th>
 </tr>
 </thead>
 <tbody>
 <tr>
-<td>riscv-tests：<code>nt</code>、<code>btfn</code>、<code>cva6</code> 無 RAS、<code>cva6</code> + RAS 2，每種都跑 ISA sim、RTL、lockstep</td>
-<td>每種 58 / 58，4 個略過</td>
+<td><code>bp</code> suite</td>
+<td>7 種 predictor 設定 × 71 個程式（7 個 GEMM 形狀、4 個 operator、<code>bp_calls</code>、<code>bp_stalls</code>、58 個 riscv-tests）</td>
+<td><strong>497 / 497</strong> 一致</td>
 </tr>
 <tr>
-<td><code>bp</code> suite：7 種預測器設定 × 70 個程式，RTL vs model</td>
-<td>490 / 490 相同；其中 77 次有 golden 輸出，全部 pass</td>
+<td><code>m12</code> suite</td>
+<td>12 種 cache 設定 × 69 個程式，<code>nt</code> 和 <code>cva6</code> 各跑一次</td>
+<td>各 <strong>828 / 828</strong> 一致</td>
 </tr>
 <tr>
-<td><code>m12</code> suite（<code>cva6</code>）：12 種 cache 設定 × 69 個程式</td>
-<td>828 / 828 相同；132 次有 golden，全部 pass</td>
+<td>riscv-tests</td>
+<td><code>btfn</code>、<code>cva6</code>（BHT 256，無 RAS 和 RAS 2）；RTL、isa_sim、lockstep</td>
+<td>各 <strong>58 / 58</strong>，4 個 skipped</td>
 </tr>
 <tr>
-<td>MobileNet / ResNet18 端到端（<code>nt</code> 與 <code>cva6</code>）</td>
-<td>兩者輸出都等於 host golden（<code>rtl_e2e.csv</code>）</td>
+<td>預測器 lockstep</td>
+<td><code>bp_calls</code>、<code>bp_stalls</code>、<code>bench_resadd</code> 對獨立的 isa_sim，4 種 predictor</td>
+<td>12 個組合全部 PASS</td>
+</tr>
+<tr>
+<td>隨機程式</td>
+<td><code>gen_random.py</code> 產生 12 支程式（前向和後向分支、提早離開迴圈、直接和間接呼叫、x5 呼叫、深度超過 RAS 的遞迴、cache miss、DIV 和 load-use 靠近控制流）</td>
+<td>RTL 對 model 84 / 84，lockstep 48 / 48</td>
+</tr>
+<tr>
+<td>Predictor coverage</td>
+<td>19 個 bin：BHT counter 狀態、飽和、aliasing、RAS push/pop/overflow/empty/target 錯誤等</td>
+<td><strong>19 / 19</strong> 覆蓋</td>
+</tr>
+<tr>
+<td>Mutation test</td>
+<td>在 <code>core.sv</code> 逐一注入 28 個預測器 bug（BHT、RAS、EX 檢查、btfn、ID target、stall 條件）</td>
+<td><strong>28 / 28</strong> 被抓到</td>
 </tr>
 </tbody>
 </table>
-<p>這裡的「相同」是指 <code>stats.json</code> 每個計數器、commit log、輸出 tensor 都一樣，而且輸出等於 host golden。</p>
-<p><strong>為什麼這樣夠</strong>：預測器只會改變「什麼時候取哪個位址」，不改變指令的結果。真正的風險是猜錯後 flush 不乾淨，讓錯誤路徑上的指令寫回。這會在三個地方露餡：commit log 多出或少了指令、輸出和 golden 不符、和 ISA sim 的 lockstep 失敗。三個都沒有發生。<code>bp_calls.c</code> 專門測 RAS 的困難情況：堆疊溢位、改寫 <code>ra</code>。</p>
-<p><strong>沒測到的</strong>：<code>BHT_ENTRIES</code> 不合法時的 <code>$error</code>（尚未 commit）。</p>
-<h3 id="_5">證據</h3>
-<ul>
-<li><code>perf/branch_prediction/README.md</code>「Verification」</li>
-<li><code>verification/isa_compliance/m14_bp_configs.md</code></li>
-<li><code>optional/perf_model/results/VALIDATION_bp.md</code>、<code>VALIDATION_m12_cva6.md</code></li>
-<li>✍️ 截圖：<code>VALIDATION_bp.md</code> 開頭的 490 / 490、riscv-tests 結果</li>
-</ul>
-<h2 id="143-">項目 14.3 -- 回報預測準確率</h2>
-<h3 id="_6">條件分支的方向準確率</h3>
+<p>補充：
+- Mutation test 在 <code>bp</code> suite 上找出兩個測試漏洞並補上：x5 call 沒有 push（<code>bp_calls.c</code> 第 5 節），以及 <code>id_redirect</code>、<code>id_advance</code>、BHT 訓練的 stall 條件（<code>bp_stalls.c</code>）。
+- 隨機程式也當作這 28 個 mutation 的第二個偵測器（<code>run_mutations.py --random</code>）。
+- 這代表測試本身有能力抓預測器 bug，而不只是「RTL 與 model 剛好相同」。</p>
+<p><strong>尚未涵蓋</strong>
+- <code>BHT_ENTRIES</code> 不合法時的 <code>$error</code> 路徑（<code>run_rtl_sim.sh</code> 先擋掉，所以正常流程到不了）。
+- 比對的主要對象是團隊自己寫的 perf model；獨立的 isa_sim 只驗證功能結果（預測不應改變），驗證不了預測器的時序。
+- 驗證結果放在 git-ignored 的 <code>verification/branch_prediction/results/</code>，不在 repo 裡；要留存證據需要把 <code>SUMMARY.md</code> 的列抄進報告後 commit。</p>
+<h2 id="143-">項目 14.3 -- 預測準確率回報</h2>
+<h3 id="_2">條件分支方向準確率（預測正確的比例）</h3>
 <table>
 <thead>
 <tr>
 <th>workload</th>
-<th style="text-align: right;">條件分支數</th>
-<th style="text-align: right;"><code>nt</code></th>
-<th style="text-align: right;"><code>btfn</code></th>
-<th style="text-align: right;"><code>cva6</code> 16 項</th>
-<th style="text-align: right;"><code>cva6</code> 256 項</th>
+<th>條件分支數</th>
+<th><code>nt</code></th>
+<th><code>btfn</code></th>
+<th><code>cva6</code> (BHT 16)</th>
+<th><code>cva6</code> (BHT 256)</th>
 </tr>
 </thead>
 <tbody>
 <tr>
-<td>GEMM 32³</td>
-<td style="text-align: right;">34,849</td>
-<td style="text-align: right;">6.0%</td>
-<td style="text-align: right;">97.0%</td>
-<td style="text-align: right;">97.0%</td>
-<td style="text-align: right;">97.0%</td>
+<td>GEMM 8×8×8</td>
+<td>649</td>
+<td>21.1%</td>
+<td>88.6%</td>
+<td>88.1%</td>
+<td>88.1%</td>
+</tr>
+<tr>
+<td>GEMM 32×32×32</td>
+<td>34,849</td>
+<td>6.0%</td>
+<td>97.0%</td>
+<td>97.0%</td>
+<td>97.0%</td>
 </tr>
 <tr>
 <td>MobileNet depthwise</td>
-<td style="text-align: right;">19,929</td>
-<td style="text-align: right;">52.0%</td>
-<td style="text-align: right;">70.8%</td>
-<td style="text-align: right;">77.2%</td>
-<td style="text-align: right;">80.8%</td>
+<td>19,929</td>
+<td>52.0%</td>
+<td>70.8%</td>
+<td>77.2%</td>
+<td>80.8%</td>
 </tr>
 <tr>
 <td>MobileNet pointwise</td>
-<td style="text-align: right;">16,177</td>
-<td style="text-align: right;">20.9%</td>
-<td style="text-align: right;">89.0%</td>
-<td style="text-align: right;">89.0%</td>
-<td style="text-align: right;">89.0%</td>
+<td>16,177</td>
+<td>20.9%</td>
+<td>89.0%</td>
+<td>89.0%</td>
+<td>89.0%</td>
 </tr>
 <tr>
-<td>ResNet18 conv3x3</td>
-<td style="text-align: right;">154,009</td>
-<td style="text-align: right;">50.3%</td>
-<td style="text-align: right;">69.7%</td>
-<td style="text-align: right;">80.4%</td>
-<td style="text-align: right;">80.4%</td>
+<td>ResNet18 3×3 conv</td>
+<td>154,009</td>
+<td>50.3%</td>
+<td>69.7%</td>
+<td>80.4%</td>
+<td>80.4%</td>
+</tr>
+<tr>
+<td>ResNet18 residual-add</td>
+<td>1,689</td>
+<td>52.6%</td>
+<td>94.7%</td>
+<td>94.5%</td>
+<td>94.5%</td>
 </tr>
 <tr>
 <td>MobileNet 端到端</td>
-<td style="text-align: right;">3,543,945</td>
-<td style="text-align: right;">28.1%</td>
-<td style="text-align: right;">88.7%†</td>
-<td style="text-align: right;">92.5%†</td>
-<td style="text-align: right;">93.8%</td>
+<td>3,543,945</td>
+<td>28.1%</td>
+<td>88.7%</td>
+<td>92.5%</td>
+<td><strong>93.8%</strong></td>
 </tr>
 <tr>
 <td>ResNet18 端到端</td>
-<td style="text-align: right;">7,697,057</td>
-<td style="text-align: right;">61.9%</td>
-<td style="text-align: right;">75.1%†</td>
-<td style="text-align: right;">78.4%†</td>
-<td style="text-align: right;">82.3%</td>
+<td>7,697,057</td>
+<td>61.9%</td>
+<td>75.1%</td>
+<td>78.4%</td>
+<td><strong>82.3%</strong></td>
+</tr>
+<tr>
+<td><code>bp_calls</code>（自測）</td>
+<td>988</td>
+<td>18.3%</td>
+<td>85.0%</td>
+<td>84.9%</td>
+<td>84.8%</td>
 </tr>
 </tbody>
 </table>
-<p>† = 只有 model 的數字，這兩個網路的 RTL 只跑了 <code>nt</code> 與 <code>cva6</code>。</p>
-<p><strong>怎麼算</strong>：準確率 = 1 − EX redirect 數 ÷ 條件分支數（只算條件分支）。例：GEMM 32³ <code>nt</code> 時，32,768 個 taken 全猜錯，(34,849 − 32,768) ÷ 34,849 = 6.0%。</p>
-<p><strong>為什麼 GEMM 上 BHT 沒幫助</strong>：唯一的熱分支是內迴圈的回跳，<code>btfn</code> 已經 97.0%。剩下的 3% 是 1,024 次離開內迴圈 + 外層迴圈，任何只看自己歷史的 2-bit 計數器都會在離開時猜錯。</p>
-<p><strong>BHT 在哪裡有用</strong>：分支方向和資料有關、或迴圈很短的時候。conv3x3 從 69.7% 到 80.4%，depthwise 從 70.8% 到 80.8%。</p>
-<h3 id="return-bp_calls">return 預測（<code>bp_calls</code>，自己寫的測試）</h3>
+<ul>
+<li><strong>GEMM 靠靜態規則就夠了</strong>：唯一的高頻分支是迴圈尾端的 backward branch，BHT 幾乎沒有額外效益。小形狀上 <code>cva6</code> 略低於 <code>btfn</code>（88.1% 對 88.6%），原因是第一次 taken 只把 counter 從 00 推到 01，仍預測 not-taken，所以每個迴圈第二輪都會錯一次。</li>
+<li><strong>BHT 在資料相關或迴圈短的程式上有效</strong>：3×3 conv 從 69.7% 升到 80.4%，depthwise 從 70.8% 升到 80.8%，MobileNet 端到端從 88.7% 升到 93.8%。</li>
+<li><strong>表的大小會影響</strong>：BHT 16 項時，depthwise 下降 3.6 個百分點，ResNet18 端到端下降 3.8 個百分點（因為沒有 tag，aliasing）。</li>
+</ul>
+<h3 id="return-ras-bp_calls3">Return 與 RAS（以 <code>bp_calls</code>，3 層巢狀為例）</h3>
 <table>
 <thead>
 <tr>
 <th>RAS 深度</th>
-<th style="text-align: right;">return 數</th>
-<th style="text-align: right;">猜錯</th>
-<th style="text-align: right;">命中率</th>
+<th>return 數</th>
+<th>預測錯</th>
+<th>命中率</th>
+<th>cycles</th>
 </tr>
 </thead>
 <tbody>
 <tr>
 <td>0</td>
-<td style="text-align: right;">2,845</td>
-<td style="text-align: right;">2,845</td>
-<td style="text-align: right;">0.0%</td>
+<td>3,545</td>
+<td>3,545</td>
+<td>0.0%</td>
+<td>44,632</td>
 </tr>
 <tr>
 <td>1</td>
-<td style="text-align: right;">2,845</td>
-<td style="text-align: right;">1,190</td>
-<td style="text-align: right;">58.2%</td>
+<td>3,545</td>
+<td>1,490</td>
+<td>58.0%</td>
+<td>42,577</td>
 </tr>
 <tr>
 <td>2</td>
-<td style="text-align: right;">2,845</td>
-<td style="text-align: right;">556</td>
-<td style="text-align: right;">80.5%</td>
+<td>3,545</td>
+<td>756</td>
+<td>78.7%</td>
+<td>41,843</td>
 </tr>
 <tr>
 <td>4</td>
-<td style="text-align: right;">2,845</td>
-<td style="text-align: right;">222</td>
-<td style="text-align: right;">92.2%</td>
+<td>3,545</td>
+<td>422</td>
+<td>88.1%</td>
+<td>41,509</td>
 </tr>
 </tbody>
 </table>
-<p>真正的 workload 只有 2~32 個 return，RAS 在它們上面看不出效果，所以才另外寫 <code>bp_calls.c</code>。</p>
-<h3 id="_7">證據</h3>
 <ul>
-<li><code>perf/branch_prediction/REPORT.md</code> 第 2 節、<code>model_runs.csv</code></li>
-<li>✍️ 截圖：REPORT 第 2.1 節的表</li>
+<li>真實 workload 幾乎沒有 call：GEMM 和各 operator 各只有 2 次 return，MobileNet 24 次，ResNet18 32 次，所以 RAS 在它們身上看不出效果。這是 <code>bp_calls</code> 存在的原因。</li>
+<li>JAL 的 target 來自指令本身，所以永遠預測對；非 return 的 JALR 因為沒有 BTB 不預測。</li>
 </ul>
-<h2 id="144-in-order-baseline-cycle">項目 14.4 -- 回報相對於 in-order baseline 的 cycle 數改善</h2>
-<h3 id="cycle-cache-64-kib-64-b-4-waylat-10">cycle 數（預設 cache 64 KiB / 64 B / 4-way，LAT 10）</h3>
+<h2 id="144-in-order-baseline-cycle">項目 14.4 -- 相對於 in-order baseline 的 cycle 數改善</h2>
+<p>Baseline 是 <code>nt</code>，也就是 M8 原本的行為。預設 cache 64 KiB / 64 B / 4-way，記憶體延遲 10。</p>
 <table>
 <thead>
 <tr>
 <th>workload</th>
-<th style="text-align: right;"><code>nt</code>（baseline）</th>
-<th style="text-align: right;"><code>btfn</code></th>
-<th style="text-align: right;"><code>cva6</code></th>
-<th style="text-align: right;"><code>BHT + BTB</code>（model）</th>
-<th style="text-align: right;"><code>perfect</code>（model）</th>
+<th><code>nt</code></th>
+<th><code>btfn</code></th>
+<th><code>cva6</code></th>
+<th><code>cva6</code> 加速</th>
 </tr>
 </thead>
 <tbody>
 <tr>
-<td>GEMM 32³</td>
-<td style="text-align: right;">313,465</td>
-<td style="text-align: right;">281,787（1.112×）</td>
-<td style="text-align: right;">281,789（1.112×）</td>
-<td style="text-align: right;">248,005（1.264×）</td>
-<td style="text-align: right;">245,875（1.275×）</td>
+<td>GEMM 8×8×8</td>
+<td>5,887</td>
+<td>5,457</td>
+<td>5,459</td>
+<td>1.078×</td>
+</tr>
+<tr>
+<td>GEMM 16×16×16</td>
+<td>41,606</td>
+<td>37,800</td>
+<td>37,802</td>
+<td>1.101×</td>
+</tr>
+<tr>
+<td>GEMM 32×32×32</td>
+<td>313,465</td>
+<td>281,787</td>
+<td>281,789</td>
+<td><strong>1.112×</strong></td>
 </tr>
 <tr>
 <td>MobileNet depthwise</td>
-<td style="text-align: right;">127,239</td>
-<td style="text-align: right;">123,577（1.030×）</td>
-<td style="text-align: right;">121,829（1.044×）</td>
-<td style="text-align: right;">109,691</td>
-<td style="text-align: right;">102,017</td>
+<td>127,239</td>
+<td>123,577</td>
+<td>121,829</td>
+<td>1.044×</td>
 </tr>
 <tr>
-<td>ResNet18 conv3x3</td>
-<td style="text-align: right;">963,867</td>
-<td style="text-align: right;">940,525（1.025×）</td>
-<td style="text-align: right;">925,338（1.042×）</td>
-<td style="text-align: right;">833,681</td>
-<td style="text-align: right;">773,333</td>
+<td>MobileNet pointwise</td>
+<td>139,420</td>
+<td>128,574</td>
+<td>128,577</td>
+<td>1.084×</td>
+</tr>
+<tr>
+<td>ResNet18 3×3 conv</td>
+<td>963,867</td>
+<td>940,525</td>
+<td>925,338</td>
+<td>1.042×</td>
+</tr>
+<tr>
+<td>ResNet18 residual-add</td>
+<td>15,274</td>
+<td>13,852</td>
+<td>13,854</td>
+<td>1.102×</td>
 </tr>
 <tr>
 <td>MobileNet 端到端</td>
-<td style="text-align: right;">25,868,332</td>
-<td style="text-align: right;">23,794,012†</td>
-<td style="text-align: right;">23,621,912（1.095×）</td>
-<td style="text-align: right;">21,074,414†</td>
-<td style="text-align: right;">20,559,638†</td>
+<td>25,868,332</td>
+<td>23,794,012</td>
+<td>23,621,912</td>
+<td><strong>1.095×</strong></td>
 </tr>
 <tr>
 <td>ResNet18 端到端</td>
-<td style="text-align: right;">36,133,593</td>
-<td style="text-align: right;">35,406,009†</td>
-<td style="text-align: right;">34,900,944（1.035×）</td>
-<td style="text-align: right;">33,332,237†</td>
-<td style="text-align: right;">29,115,545†</td>
+<td>36,133,593</td>
+<td>35,406,009</td>
+<td>34,900,944</td>
+<td><strong>1.035×</strong></td>
+</tr>
+<tr>
+<td><code>bp_calls</code></td>
+<td>48,488</td>
+<td>44,880</td>
+<td>41,843</td>
+<td>1.159×</td>
 </tr>
 </tbody>
 </table>
-<h3 id="cycle-breakdown-5">和原本的 cycle breakdown 對得上嗎（檢核指南 #5）</h3>
+<p>以上都是 RTL 實測，兩個端到端程式的 <code>nt</code>、<code>btfn</code>、<code>cva6</code> 也都在 RTL 上跑過，輸出與 host golden 一致（<code>ab790ca</code> 補上了 <code>btfn</code> 的兩列）。</p>
+<p><strong>每次 control transfer 的實測成本</strong>（RTL，<code>penalty/gen_penalty.py</code>，單位：損失的 cycle）</p>
+<table>
+<thead>
+<tr>
+<th>transfer</th>
+<th><code>nt</code></th>
+<th><code>btfn</code></th>
+<th><code>cva6</code></th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td>forward branch，never taken</td>
+<td>0</td>
+<td>0</td>
+<td>0</td>
+</tr>
+<tr>
+<td>backward branch，never taken</td>
+<td>0</td>
+<td>2.00</td>
+<td>0.01</td>
+</tr>
+<tr>
+<td>forward branch，always taken</td>
+<td>2.00</td>
+<td>2.00</td>
+<td>1.01</td>
+</tr>
+<tr>
+<td>JAL</td>
+<td>2.00</td>
+<td>1.00</td>
+<td>1.00</td>
+</tr>
+<tr>
+<td>非 return 的 JALR</td>
+<td>2.00</td>
+<td>2.00</td>
+<td>2.00</td>
+</tr>
+<tr>
+<td>return（RAS 命中 / 預測錯）</td>
+<td>—</td>
+<td>2.00（無 RAS）</td>
+<td>1.00 / 2.00</td>
+</tr>
+</tbody>
+</table>
+<p>結論：預測對 1 cycle，<strong>預測錯 2 cycles，不會比完全不預測更糟</strong>，因為 ID 的那個 bubble 本來就被 EX 的 flush 吃掉；BHT 一輪就學會迴圈分支。</p>
+<p><strong>重點觀察</strong>
+- <strong>GEMM 的收益主要來自 <code>btfn</code></strong>：<code>cva6</code> 和 <code>btfn</code> 在 GEMM 32³ 只差 2 cycles；BHT 的額外收益在卷積（3×3 conv 比 <code>btfn</code> 快 1.016×，MobileNet 端到端 1.007×，ResNet18 端到端 1.014×）。
+- <strong>剩下的主要成本是沒有 BTB</strong>：model 預測有 BTB 的前端（IF 即 redirect）可讓 GEMM 32³ 到 1.264×。差距約等於 <code>cva6</code> 付的 1-cycle ID bubble 數（34,849 次 ID redirect）。這是 model 預測，RTL 沒有實作，面積和時序成本未知。
+- <strong>ResNet18 仍留有大量控制流成本</strong>：<code>cva6</code> 1.035×，而 oracle 是 1.241×；分支準確率（82.3%）比 MobileNet（93.8%）低。
+- <strong>跨 cache 設定</strong>：預測器省下的 cycle 數在 12 種 cache 設定下完全相同（GEMM 32³ 固定省 31,676），所以記憶體越慢，相對改善越小。GEMM 32³ 的加速從 1.028×（2 KiB / 16 / 8 / 20）到 1.114×（無 cache、延遲 1）。</p>
+<h3 id="_3">核對結果：恆等式</h3>
+<p>控制流成本 <code>cf = cycles − instret − 4 − mem_stall − load_use − div</code>。</p>
+<table>
+<thead>
+<tr>
+<th>模式</th>
+<th>恆等式</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td><code>nt</code></td>
+<td><code>cf = 2 × (EX redirects − 1)</code>（M8 原式）</td>
+</tr>
+<tr>
+<td><code>btfn</code> / <code>cva6</code></td>
+<td><code>cf = ID bubbles + ex_pred + 2 × ex_unpred − 2</code></td>
+</tr>
+</tbody>
+</table>
+<ul>
+<li><strong>ID bubble</strong>：每次 ID redirect 損失 1 cycle。</li>
+<li><strong><code>ex_pred</code></strong>：ID 已經 redirect 的指令，EX 又發現預測錯（例如預測 taken 但沒跳）。ID 的 bubble 就是被 flush 的兩個 slot 之一，所以只多付 1。</li>
+<li><strong><code>ex_unpred</code></strong>：ID 沒 redirect 的指令，EX 才發現要跳（例如 forward branch 實際 taken、非 return 的 JALR），付完整的 2。</li>
+<li>這與 3.4 實測的 1.00 / 2.00 / 2.00 一致。</li>
+<li><strong>常數 −2</strong>：<code>nt</code> 沿用 M8 的 halting jump 解釋；預測模式的 −2 我是從 15 組結果擬合出來的，沒有單獨驗證它的成因。</li>
+</ul>
+<p>我在 5 個程式 × 3 種模式（共 15 組）上驗證，全部精確成立：</p>
+<table>
+<thead>
+<tr>
+<th>程式</th>
+<th>模式</th>
+<th>cf cycles</th>
+<th>占比</th>
+<th>ID bubble</th>
+<th>ex_pred（×1）</th>
+<th>ex_unpred（×2）</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td>GEMM 8×8×8</td>
+<td><code>nt</code></td>
+<td>1,158</td>
+<td>21.0%</td>
+<td>0</td>
+<td>0</td>
+<td>580</td>
+</tr>
+<tr>
+<td></td>
+<td><code>cva6</code></td>
+<td>730</td>
+<td>14.3%</td>
+<td>649</td>
+<td>73</td>
+<td>5</td>
+</tr>
+<tr>
+<td>MobileNet depthwise</td>
+<td><code>nt</code></td>
+<td>25,222</td>
+<td>20.0%</td>
+<td>0</td>
+<td>0</td>
+<td>12,612</td>
+</tr>
+<tr>
+<td></td>
+<td><code>cva6</code></td>
+<td>19,812</td>
+<td>16.4%</td>
+<td>15,513</td>
+<td>3,367</td>
+<td>467</td>
+</tr>
+<tr>
+<td>MobileNet pointwise</td>
+<td><code>nt</code></td>
+<td>28,806</td>
+<td>21.1%</td>
+<td>0</td>
+<td>0</td>
+<td>14,404</td>
+</tr>
+<tr>
+<td></td>
+<td><code>cva6</code></td>
+<td>17,963</td>
+<td>14.3%</td>
+<td>16,176</td>
+<td>1,777</td>
+<td>6</td>
+</tr>
+<tr>
+<td>ResNet18 3×3 conv</td>
+<td><code>nt</code></td>
+<td>190,534</td>
+<td>19.8%</td>
+<td>0</td>
+<td>0</td>
+<td>95,268</td>
+</tr>
+<tr>
+<td></td>
+<td><code>cva6</code></td>
+<td>152,005</td>
+<td>16.5%</td>
+<td>118,232</td>
+<td>26,567</td>
+<td>3,604</td>
+</tr>
+<tr>
+<td>ResNet18 residual-add</td>
+<td><code>nt</code></td>
+<td>3,206</td>
+<td>23.0%</td>
+<td>0</td>
+<td>0</td>
+<td>1,604</td>
+</tr>
+<tr>
+<td></td>
+<td><code>cva6</code></td>
+<td>1,786</td>
+<td>14.3%</td>
+<td>1,689</td>
+<td>89</td>
+<td>5</td>
+</tr>
+</tbody>
+</table>
+<p>符合。
+- <strong>基準對得上</strong>：<code>nt</code> 的 GEMM 8×8×8 控制流成本 1,158 cycles，就是 M8 表裡的 1,158（21.0%）。預設 cache 下 RTL 也是 5,887 − 4,361 − 4 − 364 = 1,158。
+- <strong>預測器沒有改變要付的項目，只是改變付多少</strong>：<code>cva6</code> 把 1,158 降到 730。
+- <strong>剩下的主要是 bubble，不是預測錯誤</strong>：pointwise 剩下 17,963 cycles 中 16,176 是 ID bubble，預測錯誤只多付 1,789。這就是沒有 BTB 的代價。
+- <strong>準確率低時 flush 的比重變大，但 bubble 仍然最多</strong>：3×3 conv 的 <code>cva6</code> 付 118,232 cycles 的 ID bubble 和 33,775 cycles 的 flush。
+- <strong><code>nt</code> 的控制流成本占 19.8% 到 23.0%</strong>，與 M8 的約 21% 一致。
+- <strong>不含的部分</strong>：兩個端到端網路沒放進對帳表，因為它們的 ELF 不在這個分支，無法跑新的 model 計數器。</p>
+<h2 id="performance-model-item-11">補充：用 performance model 對照理論上限（Item 11）</h2>
+<blockquote>
+<p>這一節由 Item 11 補充，回答檢核指南 #5「原本分析說控制流佔兩成，理論上最多拿回多少、實測拿回多少，對得上嗎？」</p>
+</blockquote>
+<p><code>perfect</code>（model 才有的完美預測，0 拍分支代價）拿回的 cycle，和 <code>nt</code> 的分支 flush（2 × EX redirect）幾乎相同：</p>
 <table>
 <thead>
 <tr>
 <th>workload</th>
-<th style="text-align: right;">分支 flush（理論上限）</th>
+<th style="text-align: right;"><code>nt</code> 分支 flush（上限）</th>
 <th style="text-align: right;"><code>perfect</code> 拿回</th>
 <th style="text-align: right;"><code>cva6</code> 拿回</th>
-<th style="text-align: right;">拿回比例</th>
+<th style="text-align: right;"><code>cva6</code> 拿回比例</th>
 </tr>
 </thead>
 <tbody>
@@ -538,33 +670,12 @@ optional/perf_model/perf_model --bp cva6 --bht 256 --ras 2 prog.elf    # 同一�
 </tbody>
 </table>
 <ul>
-<li><strong>上限對得上</strong>：<code>perfect</code> 拿回的 cycle 和 breakdown 算出的 flush cycle 只差 2 拍（halt 指令被預測的邊界效應）。這表示 breakdown 的「分支佔兩成」是正確的。</li>
-<li><strong><code>cva6</code> 為什麼只拿回四到五成</strong>：沒有 BTB，每個猜對的 taken 還是要付 1 拍 ID bubble。以 GEMM 32³ 為例，<code>cva6</code> 比 <code>perfect</code> 多 281,789 − 245,875 = 35,914 拍，可以拆成：</li>
-<li>ID bubble 34,849</li>
-<li>EX redirect 2 × 1,062 = 2,124</li>
-<li>減掉 34,849 + 2,124 − 35,914 = 1,059 拍重疊：猜 taken 卻猜錯時，ID bubble 和 flush 共用一拍。1,059 接近 EX redirect 的 1,062 次，表示幾乎每次猜錯都是「猜 taken 但沒跳」（離開迴圈）</li>
-</ul>
-<p>這個重疊和 Design Document 說的「猜 taken 猜錯總共 2 拍」一致。
-- <strong><code>BHT + BTB</code> 為什麼接近 <code>perfect</code></strong>：在 IF 就轉向，猜對的 taken 是 0 拍。GEMM 32³ 會從 281,789 降到 248,005。這是 model 的預測，RTL 沒有實作 BTB，面積與時序成本未知。
-- <strong>ResNet18 只拿回 17.6%</strong>：分支準確率只有 82.3%，還有 1,363,507 次 EX flush 和 3,971,255 個 ID bubble。</p>
-<h3 id="cache">和 cache 的關係</h3>
-<p>12 種 cache 設定下（RTL），<code>cva6</code> 省下的 cycle 數<strong>完全一樣</strong>：GEMM 32³ 都是 31,676，conv3x3 都是 38,529。因為 blocking cache 的 stall 和管線的 stall 是相加的。所以記憶體越慢，相對改善越小：GEMM 從 1.114×（無 cache、LAT 1）到 1.028×（2 KiB、LAT 20）。</p>
-<h3 id="_8">證據</h3>
-<ul>
-<li><code>perf/branch_prediction/REPORT.md</code> 第 3 節、<code>rtl_e2e.csv</code>、<code>VALIDATION_m12_nt.md</code>、<code>VALIDATION_m12_cva6.md</code></li>
-<li>✍️ 截圖：REPORT 第 3.1 與 3.2 節的表</li>
+<li>上限和 breakdown 只差 2 拍，就是上面恆等式裡的常數 −2。所以 M8 的「控制流約兩成」是對的。</li>
+<li><code>cva6</code> 只拿回四到五成，剩下的是沒有 BTB 的 ID bubble（GEMM 32³ 有 34,849 個），和上面 14.4 的對帳一致。</li>
+<li>數據來源：<code>perf/branch_prediction/REPORT.md</code> 3.1 節（<code>nt</code>、<code>cva6</code> 為 RTL；<code>perfect</code> 為 model）。</li>
 </ul>
 <h2 id="presentation">Presentation</h2>
-<p>✍️ 錄完後貼 YouTube：<code>{%youtube &lt;影片 ID&gt; %}</code></p>
-<p>建議大綱：</p>
-<ol>
-<li>M8 breakdown：分支佔兩成，這是上限。</li>
-<li>model 先比四種前端，所以選 btfn + BHT。</li>
-<li>RTL 實作與優先序。</li>
-<li>正確性：58 / 58、490 / 490、端到端 golden。</li>
-<li>準確率：GEMM 97%，conv 從 70% 到 80%。</li>
-<li>拿回多少：perfect 剛好等於 breakdown；cva6 拿回四到五成，剩下是沒有 BTB 的 1 拍。</li>
-</ol></main>
+<p>✍️ 錄完後貼 YouTube 嵌入連結。</p></main>
 <footer class="wrap">Generated by <code>scripts/build_design_notes.py</code> in the course repo. Results only; paths refer to the team's private repository.</footer>
 </body>
 </html>
