@@ -88,19 +88,13 @@ nav.notes a.here { background:var(--block); color:#fff; border-color:var(--block
 </ul>
 </div>
 <h2 id="microarchitecture-diagram">Microarchitecture Diagram</h2>
-<p>完整的圖在 repo：<code>rtl/microarch_diagram_item14.svg</code>（課程平台上的版本需要登入才看得到，這裡只畫改動的部分）。</p>
-<pre><code>PC → IF → IF/ID → ID → ID/EX → EX → EX/MEM → MEM → MEM/WB → WB
-
-ID（新增）
-  BHT   BHT_ENTRIES 個 2-bit counter，無 tag，index = pc[2 +: log2(N)]
-  RAS   RAS_DEPTH 層（預設 2），存 pc + 4
-  目標  pc + imm（從指令本身算，不需要 BTB）
-  猜 taken → id_redirect：PC ← id_target，IF/ID 插 bubble（1 拍）
-
-EX（原有，改成只在預測錯時動作）
-  預測錯才 redirect：PC ← 正確位址，flush IF/ID、ID/EX（2 拍）
-  每個條件分支在 EX 訓練 BHT：taken +1 / not-taken −1（飽和）
-</code></pre>
+<p><a href="item14-bp.svg"><img src="item14-bp.svg" alt="riscv-scalar-core 5-stage pipeline with the Item 14 ID-stage branch predictor" style="width:100%;background:#fff;border:1px solid #ccc"></a></p>
+<p>點圖可開大圖。repo 路徑：<code>rtl/microarch_diagram_item14.svg</code>。圖分三塊：</p>
+<ul>
+<li><strong>上：整條管線。</strong> 橘色框是 Item 14 新增或修改的部分：ID 的預測器，以及 EX 的 Branch Compare 加上預測錯誤檢查。</li>
+<li><strong>中：預測器細節。</strong> Pre-decode、BHT（2-bit 飽和計數器）、RAS、預測邏輯、<code>pc + imm</code> 目標、EX 的錯誤檢查，以及每種控制轉移的成本表（預測對 1 拍、不跳 0 拍、預測錯 2 拍）。</li>
+<li><strong>下：M12 的 D-cache。</strong> Item 14 沒有改動。</li>
+</ul>
 <h2 id="design-document">Design Document</h2>
 <p>設計說明寫在下面 14.1（動機、三種模式、BHT、RAS、資料通路與控制、成本模型、限制）；完整版在 repo 的 <code>rtl/DESIGN.md</code> 第 2 節與 <code>perf/branch_prediction/README.md</code>。</p>
 <h2 id="141-">項目 14.1 -- 分支預測器已實作</h2>

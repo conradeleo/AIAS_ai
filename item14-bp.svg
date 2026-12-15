@@ -1,0 +1,665 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 1500 1680" font-family="Helvetica, Arial, sans-serif">
+  <defs>
+    <marker id="a" markerWidth="10" markerHeight="10" refX="8" refY="3" orient="auto" markerUnits="strokeWidth">
+      <path d="M0,0 L0,6 L9,3 z" fill="#000"/>
+    </marker>
+    <marker id="ac" markerWidth="10" markerHeight="10" refX="8" refY="3" orient="auto" markerUnits="strokeWidth">
+      <path d="M0,0 L0,6 L9,3 z" fill="#1f4e9a"/>
+    </marker>
+    <style>
+      .d{stroke:#000;stroke-width:1.5;fill:none}
+      .c{stroke:#1f4e9a;stroke-width:1.3;fill:none;stroke-dasharray:6 4}
+      .box{fill:#fff;stroke:#000;stroke-width:1.5}
+      .cbox{fill:#eef3fb;stroke:#1f4e9a;stroke-width:1.3;stroke-dasharray:6 4}
+      .mux{fill:#fff;stroke:#000;stroke-width:1.5}
+      .bar{fill:#d9d9d9;stroke:#000;stroke-width:1.2}
+      .t{font-size:11px;text-anchor:middle}
+      .tb{font-size:11px;text-anchor:middle;font-weight:bold}
+      .s{font-size:9.5px;text-anchor:middle}
+      .l{font-size:9.5px}
+      .lc{font-size:9.5px;fill:#1f4e9a}
+      .sc{font-size:9.5px;fill:#1f4e9a;text-anchor:middle}
+      .st{font-size:15px;font-weight:bold;text-anchor:middle}
+      .dot{fill:#000}
+      .sh{fill:#f4f4f4;stroke:#000;stroke-width:1.2}
+      .st2{font-size:13px;font-weight:bold}
+      .tl{font-size:10.5px}
+      .ts{font-size:10.5px;text-anchor:middle}
+      .nbox{fill:#fff1dd;stroke:#c25b00;stroke-width:1.5}
+    </style>
+  </defs>
+  <rect x="0" y="0" width="1500" height="1680" fill="#fff"/>
+
+  <!-- ===== title ===== -->
+  <text x="20" y="28" font-size="16" font-weight="bold">riscv-scalar-core -- 5-stage in-order RV32IMA pipeline (Milestone 12 + Item 14: ID-stage branch predictor)</text>
+  <text x="20" y="47" class="l">Harvard memories from linker.ld: 128 KiB instruction scratchpad @ 0x00000000, 1 MiB data SRAM @ 0x00020000. Item 14: optional ID-stage predictor (BP_MODE 0 nt / 1 btfn / 2 cva6, orange); EX resolves and redirects on a misprediction. Data loads/stores at &gt;= 0x20000 go through the D-cache (last panel).</text>
+
+  <!-- ===== stage labels ===== -->
+  <text x="125" y="95" class="st">IF</text>
+  <text x="383" y="95" class="st">ID</text>
+  <text x="718" y="95" class="st">EX</text>
+  <text x="1093" y="95" class="st">MEM</text>
+  <text x="1388" y="95" class="st">WB</text>
+
+  <!-- ===== pipeline registers ===== -->
+  <rect x="240" y="120" width="16" height="530" class="bar"/>
+  <rect x="510" y="120" width="16" height="530" class="bar"/>
+  <rect x="910" y="120" width="16" height="530" class="bar"/>
+  <rect x="1260" y="120" width="16" height="530" class="bar"/>
+  <text x="248" y="666" class="t">IF/ID</text>
+  <text x="518" y="666" class="t">ID/EX</text>
+  <text x="918" y="666" class="t">EX/MEM</text>
+  <text x="1268" y="666" class="t">MEM/WB</text>
+
+  <!-- ================= IF ================= -->
+  <polygon points="30,300 48,310 48,370 30,380" class="mux"/>
+  <line x1="48" y1="340" x2="70" y2="340" class="d" marker-end="url(#a)"/>
+  <rect x="70" y="315" width="45" height="50" class="box"/>
+  <text x="92" y="344" class="t">PC</text>
+  <line x1="115" y1="340" x2="130" y2="340" class="d" marker-end="url(#a)"/>
+  <circle cx="122" cy="340" r="2.8" class="dot"/>
+  <!-- PC + 4 -->
+  <polyline points="122,340 122,243 130,243" class="d" marker-end="url(#a)"/>
+  <polygon points="130,224 166,234 166,252 130,262" class="mux"/>
+  <text x="146" y="247" class="s">+4</text>
+  <polyline points="166,243 185,243 185,155 8,155 8,340 30,340" class="d" marker-end="url(#a)"/>
+  <!-- instruction scratchpad -->
+  <rect x="130" y="290" width="95" height="110" class="box"/>
+  <text x="177" y="327" class="t">Instruction</text>
+  <text x="177" y="341" class="t">Scratchpad</text>
+  <text x="177" y="360" class="s">128 KiB</text>
+  <text x="177" y="375" class="s">port A: fetch</text>
+  <line x1="225" y1="340" x2="240" y2="340" class="d" marker-end="url(#a)"/>
+  <!-- PC to IF/ID -->
+  <polyline points="122,340 122,425 240,425" class="d" marker-end="url(#a)"/>
+  <text x="180" y="420" class="s">PC</text>
+
+  <!-- redirect target (solid) from EX back to the PC mux -->
+  <polyline points="786,535 786,690 14,690 14,362 30,362" class="d" marker-end="url(#a)"/>
+  <text x="400" y="685" class="s">EX branch / jump target (misprediction)</text>
+
+  <!-- redirect control (dashed) -->
+  <polyline points="698,186 698,112 40,112 40,303" class="c" marker-end="url(#ac)"/>
+  <line x1="248" y1="112" x2="248" y2="119" class="c"/>
+  <line x1="518" y1="112" x2="518" y2="119" class="c"/>
+  <text x="270" y="107" class="sc">EX redirect (mispredict): PC mux select, flush IF/ID + ID/EX</text>
+
+  <!-- ================= ID ================= -->
+  <!-- hazard detection (moved down to make room for the predictor) -->
+  <rect x="290" y="500" width="115" height="40" class="cbox"/>
+  <text x="347" y="517" class="t">Hazard Detection</text>
+  <text x="347" y="531" class="s">(load-use)</text>
+  <text x="456" y="550" class="sc">in: ID rs1/rs2,</text>
+  <text x="456" y="561" class="sc">ID/EX rd + MemRead</text>
+  <polyline points="290,520 92,520 92,366" class="c" marker-end="url(#ac)"/>
+  <text x="170" y="515" class="sc">hold PC, IF/ID</text>
+  <line x1="405" y1="520" x2="508" y2="520" class="c" marker-end="url(#ac)"/>
+  <text x="456" y="514" class="sc">bubble ID/EX</text>
+
+  <!-- instruction bus -->
+  <line x1="256" y1="340" x2="275" y2="340" class="d"/>
+  <line x1="275" y1="236" x2="275" y2="630" class="d"/>
+  <circle cx="275" cy="340" r="2.8" class="dot"/>
+  <line x1="275" y1="290" x2="330" y2="290" class="d" marker-end="url(#a)"/>
+  <text x="300" y="285" class="s">rs1</text>
+  <line x1="275" y1="320" x2="330" y2="320" class="d" marker-end="url(#a)"/>
+  <text x="300" y="315" class="s">rs2</text>
+
+  <!-- register file -->
+  <rect x="330" y="260" width="110" height="130" class="box"/>
+  <text x="390" y="300" class="t">Register</text>
+  <text x="390" y="314" class="t">File</text>
+  <text x="390" y="335" class="s">2R / 1W</text>
+  <text x="390" y="355" class="s">write-first bypass</text>
+  <text x="390" y="368" class="s">(WB to ID)</text>
+  <line x1="440" y1="275" x2="510" y2="275" class="d" marker-end="url(#a)"/>
+  <text x="475" y="270" class="s">rs1 val</text>
+  <line x1="440" y1="350" x2="510" y2="350" class="d" marker-end="url(#a)"/>
+  <text x="475" y="345" class="s">rs2 val</text>
+
+  <!-- PC through ID -->
+  <line x1="256" y1="425" x2="510" y2="425" class="d" marker-end="url(#a)"/>
+  <text x="475" y="420" class="s">PC</text>
+
+  <!-- immediate generator -->
+  <line x1="275" y1="470" x2="330" y2="470" class="d" marker-end="url(#a)"/>
+  <rect x="330" y="450" width="95" height="40" class="box"/>
+  <text x="377" y="474" class="t">Imm Gen</text>
+  <line x1="425" y1="470" x2="510" y2="470" class="d" marker-end="url(#a)"/>
+  <text x="470" y="465" class="s">imm</text>
+
+  <!-- rd -->
+  <line x1="275" y1="590" x2="510" y2="590" class="d" marker-end="url(#a)"/>
+  <text x="470" y="585" class="s">rd</text>
+
+  <!-- decoder / control -->
+  <line x1="275" y1="630" x2="290" y2="630" class="d" marker-end="url(#a)"/>
+  <rect x="290" y="605" width="110" height="40" class="box"/>
+  <text x="345" y="622" class="t">Decoder /</text>
+  <text x="345" y="636" class="t">Control</text>
+  <line x1="400" y1="630" x2="510" y2="630" class="c" marker-end="url(#ac)"/>
+  <text x="455" y="625" class="sc">control</text>
+
+
+  <!-- ===== item 14: ID-stage branch predictor ===== -->
+  <line x1="275" y1="236" x2="300" y2="236" class="d" marker-end="url(#a)"/>
+  <circle cx="266" cy="425" r="2.8" class="dot"/>
+  <polyline points="266,425 266,222 300,222" class="d" marker-end="url(#a)"/>
+  <circle cx="497" cy="470" r="2.8" class="dot"/>
+  <polyline points="497,470 497,246" class="d" marker-end="url(#a)"/>
+  <rect x="300" y="160" width="203" height="86" class="nbox"/>
+  <text x="401" y="175" class="tb">ID-stage branch predictor</text>
+  <text x="401" y="189" class="s">BP_MODE 0 none | 1 BTFN | 2 cva6</text>
+  <text x="401" y="202" class="s">JAL / backward br. / BHT / return (RAS)</text>
+  <text x="401" y="215" class="s">id_target = pc + imm | RAS top</text>
+  <text x="401" y="228" class="s">-&gt; ID/EX: pred_taken, pred_pc</text>
+  <text x="401" y="241" class="sc">detail: predictor panel below</text>
+  <!-- id_target (data) and id_redirect (control) back to the PC mux -->
+  <polyline points="300,176 20,176 20,320 30,320" class="d" marker-end="url(#a)"/>
+  <text x="158" y="171" class="s">id_target</text>
+  <polyline points="300,194 46,194 46,308" class="c" marker-end="url(#ac)"/>
+  <circle cx="248" cy="194" r="2.8" fill="#1f4e9a"/>
+  <text x="118" y="189" class="sc">id_redirect</text>
+  <!-- prediction travels with the instruction to EX -->
+  <line x1="503" y1="200" x2="510" y2="200" class="c"/>
+  <polyline points="526,200 650,200" class="c" marker-end="url(#ac)"/>
+  <text x="556" y="196" class="lc">pred_taken, pred_pc</text>
+  <!-- BHT training from EX -->
+  <polyline points="722,186 722,104 480,104 480,160" class="c" marker-end="url(#ac)"/>
+  <text x="600" y="100" class="sc">BHT train: ex_pc, ex_taken</text>
+
+  <!-- ================= EX ================= -->
+  <!-- forwarding muxes -->
+  <polygon points="560,262 578,272 578,318 560,328" class="mux"/>
+  <polygon points="560,337 578,347 578,393 560,403" class="mux"/>
+  <line x1="526" y1="275" x2="560" y2="275" class="d" marker-end="url(#a)"/>
+  <line x1="526" y1="350" x2="560" y2="350" class="d" marker-end="url(#a)"/>
+
+  <!-- EX/MEM -> EX forwarding -->
+  <polyline points="935,380 935,150 540,150 540,370 560,370" class="d" marker-end="url(#a)"/>
+  <line x1="540" y1="295" x2="560" y2="295" class="d" marker-end="url(#a)"/>
+  <circle cx="540" cy="295" r="2.8" class="dot"/>
+  <circle cx="935" cy="380" r="2.8" class="dot"/>
+  <text x="790" y="145" class="s">EX/MEM to EX fwd</text>
+
+  <!-- MEM/WB -> EX forwarding -->
+  <polyline points="1300,165 548,165 548,390 560,390" class="d" marker-end="url(#a)"/>
+  <line x1="548" y1="315" x2="560" y2="315" class="d" marker-end="url(#a)"/>
+  <circle cx="548" cy="315" r="2.8" class="dot"/>
+  <circle cx="1300" cy="165" r="2.8" class="dot"/>
+  <text x="790" y="179" class="s">MEM/WB to EX fwd</text>
+
+  <!-- forwarded operands -->
+  <line x1="578" y1="295" x2="612" y2="295" class="d" marker-end="url(#a)"/>
+  <line x1="578" y1="370" x2="612" y2="370" class="d" marker-end="url(#a)"/>
+  <circle cx="590" cy="295" r="2.8" class="dot"/>
+  <circle cx="596" cy="370" r="2.8" class="dot"/>
+
+  <!-- ALU source muxes -->
+  <polygon points="612,280 627,290 627,330 612,340" class="mux"/>
+  <polygon points="612,355 627,365 627,405 612,415" class="mux"/>
+  <line x1="627" y1="310" x2="650" y2="310" class="d" marker-end="url(#a)"/>
+  <line x1="627" y1="385" x2="650" y2="385" class="d" marker-end="url(#a)"/>
+
+  <!-- PC in EX: ALU src A (AUIPC), target adder, PC+4 -->
+  <line x1="526" y1="425" x2="815" y2="425" class="d"/>
+  <polyline points="604,425 604,325 612,325" class="d" marker-end="url(#a)"/>
+  <circle cx="604" cy="425" r="2.8" class="dot"/>
+  <polyline points="732,425 732,505 745,505" class="d" marker-end="url(#a)"/>
+  <circle cx="732" cy="425" r="2.8" class="dot"/>
+  <polyline points="815,425 815,410 840,410" class="d" marker-end="url(#a)"/>
+  <text x="826" y="404" class="s">+4</text>
+
+  <!-- imm in EX: ALU src B, target adder -->
+  <line x1="526" y1="470" x2="740" y2="470" class="d"/>
+  <polyline points="608,470 608,400 612,400" class="d" marker-end="url(#a)"/>
+  <circle cx="608" cy="470" r="2.8" class="dot"/>
+  <polyline points="740,470 740,525 745,525" class="d" marker-end="url(#a)"/>
+
+  <!-- ALU -->
+  <path d="M650,285 L720,315 L720,380 L650,410 L650,365 L662,347 L650,330 Z" class="box"/>
+  <text x="696" y="351" class="tb">ALU</text>
+  <line x1="720" y1="347" x2="840" y2="347" class="d" marker-end="url(#a)"/>
+
+  <!-- branch compare -->
+  <polyline points="590,295 590,218 650,218" class="d" marker-end="url(#a)"/>
+  <polyline points="596,370 596,232 650,232" class="d" marker-end="url(#a)"/>
+  <rect x="650" y="186" width="96" height="56" class="nbox"/>
+  <text x="698" y="201" class="tb">Branch Compare</text>
+  <text x="698" y="215" class="s">+ mispredict check</text>
+  <text x="698" y="229" class="s">vs ID prediction</text>
+
+  <!-- mul/div -->
+  <polyline points="590,295 590,455 650,455" class="d" marker-end="url(#a)"/>
+  <polyline points="596,370 596,545" class="d"/>
+  <line x1="596" y1="482" x2="650" y2="482" class="d" marker-end="url(#a)"/>
+  <circle cx="596" cy="482" r="2.8" class="dot"/>
+  <rect x="650" y="440" width="75" height="58" class="box"/>
+  <text x="687" y="458" class="t">Mul / Div</text>
+  <text x="687" y="473" class="s">MUL: 1 cycle</text>
+  <text x="687" y="487" class="s">DIV: 32 cycles</text>
+  <text x="687" y="512" class="sc">ex_stall (DIV busy)</text>
+  <polyline points="725,485 800,485 800,378 840,378" class="d" marker-end="url(#a)"/>
+
+  <!-- branch target adder -->
+  <rect x="745" y="495" width="82" height="40" class="box"/>
+  <text x="786" y="511" class="t">PC + imm</text>
+  <text x="786" y="526" class="s">(JALR: rs1+imm)</text>
+
+  <!-- result mux -->
+  <polygon points="840,330 856,340 856,420 840,430" class="mux"/>
+  <line x1="856" y1="380" x2="910" y2="380" class="d" marker-end="url(#a)"/>
+  <text x="883" y="375" class="s">result</text>
+
+  <!-- store data -->
+  <line x1="596" y1="545" x2="910" y2="545" class="d" marker-end="url(#a)"/>
+  <text x="868" y="540" class="s">store data</text>
+
+  <!-- rd / control through EX -->
+  <line x1="526" y1="590" x2="910" y2="590" class="d" marker-end="url(#a)"/>
+  <line x1="526" y1="630" x2="910" y2="630" class="c" marker-end="url(#ac)"/>
+
+  <!-- forwarding unit -->
+  <rect x="640" y="550" width="120" height="32" class="cbox"/>
+  <text x="700" y="570" class="t">Forwarding Unit</text>
+  <polyline points="640,573 569,573 569,401" class="c" marker-end="url(#ac)"/>
+  <polyline points="640,560 584,560 584,328 577,322" class="c" marker-end="url(#ac)"/>
+  <text x="612" y="607" class="sc">fwd sel</text>
+
+  <!-- EX control tap -->
+  <line x1="848" y1="630" x2="848" y2="430" class="c" marker-end="url(#ac)"/>
+  <text x="852" y="452" class="lc">ALUSrc</text>
+  <text x="852" y="465" class="lc">ALUOp</text>
+  <text x="852" y="478" class="lc">ResSel</text>
+
+  <!-- ================= MEM ================= -->
+  <line x1="926" y1="380" x2="975" y2="380" class="d" marker-end="url(#a)"/>
+  <text x="962" y="375" class="s">addr</text>
+  <!-- data SRAM -->
+  <rect x="975" y="290" width="115" height="140" class="box"/>
+  <text x="1032" y="310" class="tb">D-cache</text>
+  <text x="1032" y="324" class="s">dcache.sv (panel below)</text>
+  <text x="1032" y="342" class="s">size / line / ways from</text>
+  <text x="1032" y="355" class="s">cache_config.json</text>
+  <text x="1032" y="373" class="s">write-back, write-allocate</text>
+  <text x="1032" y="387" class="s">true LRU; hit = same cycle</text>
+  <text x="1032" y="405" class="s">miss: cpu_ready = 0</text>
+  <text x="1032" y="419" class="s">AMO completes on the hit</text>
+  <!-- memory side of the cache -->
+  <line x1="1003" y1="430" x2="1003" y2="452" class="d" marker-end="url(#a)"/>
+  <line x1="1012" y1="452" x2="1012" y2="432" class="d" marker-end="url(#a)"/>
+  <rect x="955" y="452" width="118" height="58" class="sh"/>
+  <text x="1014" y="467" class="s">mem_model.sv</text>
+  <text x="1014" y="481" class="s">LAT, next +4: 1 cycle</text>
+  <text x="1014" y="499" class="s">Data SRAM 1 MiB</text>
+  <!-- imem port B for .rodata -->
+  <polyline points="955,380 955,212 975,212" class="d" marker-end="url(#a)"/>
+  <circle cx="955" cy="380" r="2.8" class="dot"/>
+  <rect x="975" y="190" width="115" height="45" class="box"/>
+  <text x="1032" y="209" class="s">I-scratchpad port B</text>
+  <text x="1032" y="224" class="s">(.rodata loads)</text>
+  <!-- read select mux -->
+  <polygon points="1110,232 1125,242 1125,322 1110,332" class="mux"/>
+  <polyline points="1090,212 1100,212 1100,250 1110,250" class="d" marker-end="url(#a)"/>
+  <line x1="1090" y1="315" x2="1110" y2="315" class="d" marker-end="url(#a)"/>
+  <text x="1186" y="250" class="lc" text-anchor="middle">sel: addr &lt; 0x20000</text>
+  <line x1="1125" y1="282" x2="1140" y2="282" class="d" marker-end="url(#a)"/>
+  <!-- load align / sign-extend -->
+  <rect x="1140" y="260" width="62" height="44" class="box"/>
+  <text x="1171" y="279" class="s">Load align</text>
+  <text x="1171" y="292" class="s">/ sign-ext</text>
+  <line x1="1202" y1="282" x2="1220" y2="282" class="d" marker-end="url(#a)"/>
+  <!-- result bypass to MemToReg mux -->
+  <polyline points="945,380 945,440 1220,440" class="d" marker-end="url(#a)"/>
+  <circle cx="945" cy="380" r="2.8" class="dot"/>
+  <polygon points="1220,265 1236,275 1236,445 1220,455" class="mux"/>
+  <line x1="1236" y1="360" x2="1260" y2="360" class="d" marker-end="url(#a)"/>
+  <!-- store path -->
+  <line x1="926" y1="545" x2="975" y2="545" class="d" marker-end="url(#a)"/>
+  <rect x="975" y="525" width="115" height="40" class="box"/>
+  <text x="1032" y="542" class="t">Store align</text>
+  <text x="1032" y="556" class="s">byte enables</text>
+  <line x1="1082" y1="525" x2="1082" y2="432" class="d" marker-end="url(#a)"/>
+  <text x="1168" y="478" class="sc">dmem_ready = in_dmem ?</text>
+  <text x="1168" y="491" class="sc">cpu_ready : 1 (.rodata)</text>
+  <!-- rd / control through MEM -->
+  <line x1="926" y1="590" x2="1260" y2="590" class="d" marker-end="url(#a)"/>
+  <line x1="926" y1="630" x2="1260" y2="630" class="c" marker-end="url(#ac)"/>
+  <line x1="1060" y1="630" x2="1060" y2="567" class="c" marker-end="url(#ac)"/>
+  <text x="1066" y="612" class="lc">MemWrite, size</text>
+  <line x1="1228" y1="630" x2="1228" y2="452" class="c" marker-end="url(#ac)"/>
+  <text x="1172" y="612" class="lc">MemToReg</text>
+
+  <!-- mem_stall (dashed): cache miss freezes PC and all pipeline registers -->
+  <polyline points="1090,418 1132,418 1132,140 232,140" class="c"/>
+  <line x1="232" y1="140" x2="232" y2="128" class="c"/>
+  <line x1="232" y1="128" x2="240" y2="128" class="c" marker-end="url(#ac)"/>
+  <polyline points="232,140 60,140 60,303" class="c" marker-end="url(#ac)"/>
+  <circle cx="518" cy="140" r="2.6" fill="#1f4e9a"/>
+  <circle cx="918" cy="140" r="2.6" fill="#1f4e9a"/>
+  <line x1="1132" y1="140" x2="1268" y2="140" class="c"/>
+  <circle cx="1268" cy="140" r="2.6" fill="#1f4e9a"/>
+  <text x="264" y="152" class="lc">mem_stall (D-cache miss)</text>
+  <!-- ================= WB ================= -->
+  <line x1="1276" y1="360" x2="1330" y2="360" class="d" marker-end="url(#a)"/>
+  <circle cx="1300" cy="360" r="2.8" class="dot"/>
+  <line x1="1276" y1="590" x2="1300" y2="590" class="d"/>
+  <polyline points="1300,590 1300,130 420,130 420,258" class="d" marker-end="url(#a)"/>
+  <text x="1095" y="125" class="s">write-back: rd, wdata to Register File (RegWrite)</text>
+  <!-- commit port -->
+  <rect x="1330" y="290" width="150" height="140" class="box"/>
+  <text x="1405" y="315" class="tb">Commit port</text>
+  <text x="1405" y="333" class="s">to C++ testbench</text>
+  <text x="1405" y="355" class="s">commit log (lockstep)</text>
+  <text x="1405" y="371" class="s">halt: branch/jump to itself</text>
+  <text x="1405" y="387" class="s">cycle and hazard counters</text>
+  <text x="1405" y="403" class="s">(stats.json, coverage)</text>
+  <line x1="1276" y1="630" x2="1400" y2="630" class="c"/>
+  <line x1="1400" y1="630" x2="1400" y2="432" class="c" marker-end="url(#ac)"/>
+  <text x="1408" y="560" class="lc">RegWrite, pc, inst,</text>
+  <text x="1408" y="573" class="lc">mem info, halt</text>
+
+  <!-- ================= legend ================= -->
+  <line x1="20" y1="725" x2="60" y2="725" class="d" marker-end="url(#a)"/>
+  <text x="68" y="729" class="l">data path</text>
+  <line x1="150" y1="725" x2="190" y2="725" class="c" marker-end="url(#ac)"/>
+  <text x="198" y="729" class="l">control (decoded in ID, pipelined with the instruction)</text>
+  <rect x="490" y="716" width="10" height="20" class="bar"/>
+  <text x="508" y="729" class="l">pipeline register</text>
+  <polygon points="610,716 620,721 620,733 610,738" class="mux"/>
+  <text x="628" y="729" class="l">multiplexer</text>
+  <rect x="710" y="717" width="22" height="16" class="cbox"/>
+  <text x="740" y="729" class="l">hazard / forwarding control unit</text>
+  <rect x="960" y="717" width="22" height="16" class="nbox"/>
+  <text x="990" y="729" class="l">new / changed in item 14 (branch prediction)</text>
+  <text x="20" y="760" class="l">Data hazards: EX/MEM to EX and MEM/WB to EX forwarding; WB to ID through the register file's write-first read; load-use costs 1 bubble.</text>
+  <text x="20" y="776" class="l">Control hazards (item 14, rtl/bp_config.json): a JAL, backward branch / BHT-taken branch or RAS return predicted in ID redirects the front end after 1 bubble; a misprediction, an unpredicted JALR, and everything in mode nt</text>
+  <text x="20" y="790" class="l">resolve in EX (2-cycle penalty). Structural: split instruction / data memories; the iterative divider holds EX until done. Memory: a D-cache miss raises mem_stall (whole pipe frozen).</text>
+
+  <!-- ================================================================ -->
+  <!-- ============ BRANCH PREDICTOR PANEL (item 14, core.sv) ========= -->
+  <!-- ================================================================ -->
+  <line x1="20" y1="800" x2="1480" y2="800" stroke="#000" stroke-width="1"/>
+  <text x="20" y="826" class="st2">ID-stage branch predictor (item 14, rtl/src/core.sv) -- BP_MODE, BHT_ENTRIES, RAS_DEPTH are Verilator -G parameters from rtl/bp_config.json</text>
+  <text x="20" y="844" class="tl">Mode 0 (nt): none. Mode 1 (btfn): JAL and backward branches taken, no state. Mode 2 (cva6): btfn + BHT (256 x 2-bit, no BTB) + RAS (depth 2). Default BHT 256 / BTB 0 / RAS 2 = the team's CVA6 setting.</text>
+
+  <!-- pre-decode -->
+  <text x="130" y="866" class="ts">ifid_inst</text>
+  <line x1="130" y1="869" x2="130" y2="885" class="d" marker-end="url(#a)"/>
+  <rect x="30" y="885" width="200" height="100" class="box"/>
+  <text x="130" y="903" class="tb">Pre-decode</text>
+  <text x="130" y="919" class="s">id_is_branch / id_is_jal / id_is_jalr</text>
+  <text x="130" y="934" class="s">id_is_call: JAL/JALR, rd = x1 or x5</text>
+  <text x="130" y="949" class="s">id_is_ret: JALR, rs1 = x1 or x5,</text>
+  <text x="130" y="962" class="s">rs1 != rd</text>
+  <text x="130" y="976" class="sc">flags go to the prediction logic and RAS</text>
+
+  <!-- 2-bit counter -->
+  <rect x="30" y="1010" width="260" height="150" class="box"/>
+  <text x="160" y="1028" class="tb">BHT entry: 2-bit saturating counter</text>
+  <text x="160" y="1042" class="s">predict taken when MSB = 1 (WT, ST)</text>
+  <circle cx="70" cy="1090" r="19" class="box"/><text x="70" y="1094" class="tb">00</text>
+  <circle cx="135" cy="1090" r="19" class="box"/><text x="135" y="1094" class="tb">01</text>
+  <circle cx="200" cy="1090" r="19" class="box"/><text x="200" y="1094" class="tb">10</text>
+  <circle cx="265" cy="1090" r="19" class="box"/><text x="265" y="1094" class="tb">11</text>
+  <text x="70" y="1124" class="s">SN</text><text x="135" y="1124" class="s">WN</text><text x="200" y="1124" class="s">WT</text><text x="265" y="1124" class="s">ST</text>
+  <line x1="89" y1="1084" x2="116" y2="1084" class="d" marker-end="url(#a)"/>
+  <line x1="154" y1="1084" x2="181" y2="1084" class="d" marker-end="url(#a)"/>
+  <line x1="219" y1="1084" x2="246" y2="1084" class="d" marker-end="url(#a)"/>
+  <line x1="116" y1="1097" x2="89" y2="1097" class="d" marker-end="url(#a)"/>
+  <line x1="181" y1="1097" x2="154" y2="1097" class="d" marker-end="url(#a)"/>
+  <line x1="246" y1="1097" x2="219" y2="1097" class="d" marker-end="url(#a)"/>
+  <text x="102" y="1078" class="s">T</text><text x="167" y="1078" class="s">T</text><text x="232" y="1078" class="s">T</text>
+  <text x="102" y="1112" class="s">N</text><text x="167" y="1112" class="s">N</text><text x="232" y="1112" class="s">N</text>
+  <text x="160" y="1146" class="s">T = branch taken in EX; saturates at 00 and 11</text>
+
+  <!-- BHT -->
+  <text x="270" y="900" class="ts">ifid_pc</text>
+  <line x1="245" y1="905" x2="310" y2="905" class="d" marker-end="url(#a)"/>
+  <text x="270" y="940" class="ts">id_imm[31]</text>
+  <line x1="245" y1="945" x2="310" y2="945" class="d" marker-end="url(#a)"/>
+  <rect x="310" y="870" width="260" height="150" class="nbox"/>
+  <text x="440" y="888" class="tb">BHT  (BP_MODE = 2)</text>
+  <text x="440" y="903" class="s">direct-mapped, no tag: BHT_ENTRIES x (cnt[1:0] + vld)</text>
+  <text x="440" y="920" class="s">rd_idx = ifid_pc[2 +: log2(BHT_ENTRIES)]</text>
+  <text x="440" y="935" class="s">bht_taken = vld[rd_idx] ? cnt[rd_idx][1] : imm[31]</text>
+  <text x="440" y="948" class="s">(first sight of a branch: static backward-taken)</text>
+  <text x="440" y="966" class="s">train, branch leaving EX: wr_idx = idex_pc[2 +: ..]</text>
+  <text x="440" y="980" class="s">vld := 1; ex_taken: cnt + 1 (sat 11), else cnt - 1 (sat 00)</text>
+  <text x="440" y="994" class="s">read in ID sees updates up to the previous clock edge</text>
+  <text x="440" y="1008" class="s">(aliasing: branches with the same index share a counter)</text>
+  <line x1="440" y1="1062" x2="440" y2="1022" class="c" marker-end="url(#ac)"/>
+  <text x="448" y="1045" class="lc">BHT train: idex_pc, ex_taken (from EX)</text>
+
+  <!-- RAS -->
+  <rect x="310" y="1065" width="260" height="145" class="nbox"/>
+  <text x="440" y="1082" class="tb">RAS  (BP_MODE = 2, RAS_DEPTH = 2)</text>
+  <rect x="330" y="1092" width="105" height="24" class="box"/><text x="382" y="1108" class="t">stack[0] (top)</text>
+  <rect x="330" y="1116" width="105" height="24" class="box"/><text x="382" y="1132" class="t">stack[1]</text>
+  <text x="446" y="1108" class="s">n = entries in use</text>
+  <text x="446" y="1122" class="s">ras_valid = (n != 0)</text>
+  <text x="446" y="1136" class="s">ras_top = stack[0]</text>
+  <text x="440" y="1160" class="s">push pc + 4: id_advance &amp; id_is_call</text>
+  <text x="440" y="1174" class="s">pop: id_advance &amp; id_is_ret &amp; n != 0</text>
+  <text x="440" y="1188" class="s">full: oldest entry dropped; not repaired on mispredict</text>
+  <text x="440" y="1202" class="s">(only instructions leaving ID touch the stack)</text>
+
+  <!-- flags into prediction logic -->
+  <polyline points="230,930 262,930 262,857 700,857 700,880" class="c" marker-end="url(#ac)"/>
+  <text x="480" y="852" class="sc">id_is_branch, id_is_jal, id_is_ret</text>
+  <polyline points="262,930 262,1180 310,1180" class="c" marker-end="url(#ac)"/>
+  <circle cx="262" cy="930" r="2.6" fill="#1f4e9a"/>
+
+  <!-- prediction logic -->
+  <line x1="570" y1="925" x2="640" y2="925" class="d" marker-end="url(#a)"/>
+  <text x="605" y="919" class="s">bht_taken</text>
+  <rect x="640" y="880" width="240" height="140" class="nbox"/>
+  <text x="760" y="898" class="tb">Prediction (control logic)</text>
+  <text x="760" y="914" class="s">mode 1: id_is_jal | branch &amp; imm[31]</text>
+  <text x="760" y="928" class="s">mode 2: id_is_jal | branch &amp; bht_taken</text>
+  <text x="760" y="942" class="s">                | id_is_ret &amp; ras_valid</text>
+  <text x="760" y="960" class="s">id_redirect = ifid_valid &amp; id_pred_taken</text>
+  <text x="760" y="974" class="s">&amp; !mem_stall &amp; !ex_stall</text>
+  <text x="760" y="988" class="s">&amp; !redirect (EX) &amp; !ld_use</text>
+  <text x="760" y="1008" class="sc">the word fetched behind it is dropped (IF/ID bubble)</text>
+  <polyline points="570,1118 610,1118 610,990 640,990" class="c" marker-end="url(#ac)"/>
+  <text x="592" y="1112" class="sc">ras_valid</text>
+
+  <!-- target -->
+  <text x="695" y="1060" class="ts">ifid_pc, id_imm</text>
+  <line x1="695" y1="1064" x2="695" y2="1078" class="d" marker-end="url(#a)"/>
+  <rect x="640" y="1078" width="110" height="36" class="box"/>
+  <text x="695" y="1100" class="t">pc + imm</text>
+  <polygon points="800,1075 818,1085 818,1165 800,1175" class="mux"/>
+  <line x1="750" y1="1096" x2="800" y2="1096" class="d" marker-end="url(#a)"/>
+  <line x1="570" y1="1155" x2="800" y2="1155" class="d" marker-end="url(#a)"/>
+  <text x="640" y="1149" class="s">ras_top</text>
+  <line x1="809" y1="1048" x2="809" y2="1078" class="c" marker-end="url(#ac)"/>
+  <text x="809" y="1043" class="sc">id_is_jalr</text>
+  <line x1="818" y1="1120" x2="900" y2="1120" class="d" marker-end="url(#a)"/>
+  <text x="858" y="1114" class="s">id_target</text>
+
+  <!-- outputs -->
+  <line x1="880" y1="940" x2="960" y2="940" class="c" marker-end="url(#ac)"/>
+  <text x="920" y="934" class="sc">id_redirect</text>
+  <line x1="880" y1="990" x2="960" y2="990" class="c" marker-end="url(#ac)"/>
+  <text x="920" y="984" class="sc">id_pred_taken</text>
+  <line x1="900" y1="1120" x2="940" y2="1120" class="d"/>
+  <polyline points="940,1120 940,1005 960,1005" class="d" marker-end="url(#a)"/>
+  <rect x="960" y="890" width="250" height="125" class="box"/>
+  <text x="1085" y="908" class="tb">Predictor outputs</text>
+  <text x="1085" y="926" class="s">id_redirect: PC &lt;- id_target (PC mux, IF)</text>
+  <text x="1085" y="940" class="s">and bubble into IF/ID</text>
+  <text x="1085" y="960" class="s">idex_pred_taken &lt;= id_pred_taken</text>
+  <text x="1085" y="974" class="s">idex_pred_pc    &lt;= id_target</text>
+  <text x="1085" y="1000" class="sc">(a correct prediction costs 1 bubble)</text>
+
+  <!-- EX check -->
+  <line x1="1210" y1="950" x2="1240" y2="950" class="c" marker-end="url(#ac)"/>
+  <text x="1225" y="944" class="sc">via ID/EX</text>
+  <rect x="1240" y="870" width="240" height="190" class="nbox"/>
+  <text x="1360" y="888" class="tb">EX misprediction check</text>
+  <text x="1360" y="906" class="s">branch: redirect if ex_taken != pred_taken</text>
+  <text x="1360" y="921" class="s">JAL: redirect only if ID did not redirect</text>
+  <text x="1360" y="936" class="s">JALR: redirect unless pred_taken and</text>
+  <text x="1360" y="949" class="s">ex_target == idex_pred_pc (a return)</text>
+  <text x="1360" y="967" class="s">redirect_pc = (branch predicted taken,</text>
+  <text x="1360" y="980" class="s">not taken) ? idex_pc + 4 : ex_target</text>
+  <text x="1360" y="998" class="s">redirect flushes IF/ID and ID/EX (2 bubbles)</text>
+  <text x="1360" y="1016" class="s">ex_taken, idex_pc also train the BHT</text>
+  <text x="1360" y="1034" class="s">mode 0: idex_pred_taken = 0, so every taken</text>
+  <text x="1360" y="1047" class="s">branch / JAL / JALR redirects (M8 behaviour)</text>
+
+  <!-- cost table -->
+  <text x="960" y="1085" class="tb" text-anchor="start">Control-transfer cost</text>
+  <rect x="960" y="1094" width="520" height="22" class="sh"/>
+  <text x="970" y="1109" class="tl" font-weight="bold">case</text><text x="1465" y="1109" class="tl" font-weight="bold" text-anchor="end">bubbles</text>
+  <rect x="960" y="1116" width="520" height="22" class="box"/>
+  <text x="970" y="1131" class="tl">predicted taken in ID, prediction right (JAL, backward / BHT-taken branch, RAS return)</text><text x="1465" y="1131" class="tl" text-anchor="end">1</text>
+  <rect x="960" y="1138" width="520" height="22" class="box"/>
+  <text x="970" y="1153" class="tl">not predicted taken, branch not taken</text><text x="1465" y="1153" class="tl" text-anchor="end">0</text>
+  <rect x="960" y="1160" width="520" height="22" class="box"/>
+  <text x="970" y="1175" class="tl">misprediction, or JALR with no usable RAS entry: resolved in EX</text><text x="1465" y="1175" class="tl" text-anchor="end">2</text>
+  <rect x="960" y="1182" width="520" height="22" class="box"/>
+  <text x="970" y="1197" class="tl">mode nt: every taken branch / JAL / JALR</text><text x="1465" y="1197" class="tl" text-anchor="end">2</text>
+
+  <g transform="translate(0,440)">
+  <!-- ================================================================ -->
+  <!-- ================= DATA CACHE PANEL (dcache.sv) ================= -->
+  <!-- ================================================================ -->
+  <line x1="20" y1="800" x2="1480" y2="800" stroke="#000" stroke-width="1"/>
+  <text x="20" y="826" class="st2">D-cache microarchitecture (rtl/cache/dcache.sv) -- SIZE_BYTES, LINE_BYTES, WAYS, ENABLE are Verilator -G parameters from cache_config.json</text>
+  <text x="20" y="844" class="tl">SETS = SIZE / (LINE x WAYS) (1 set = fully associative, 0 index bits); line index = set x WAYS + way. ENABLE = 0: every cpu_* signal is wired straight to mem_* (pass-through, same mem_model behind it).</text>
+
+  <!-- address split -->
+  <text x="30" y="878" class="tl">cpu_addr (from EX/MEM result)</text>
+  <rect x="30" y="885" width="150" height="30" class="box"/>
+  <rect x="180" y="885" width="80" height="30" class="box"/>
+  <rect x="260" y="885" width="60" height="30" class="box"/>
+  <rect x="320" y="885" width="30" height="30" class="box"/>
+  <text x="105" y="904" class="ts">tag</text>
+  <text x="220" y="904" class="ts">index (set)</text>
+  <text x="290" y="904" class="ts">word off</text>
+  <text x="335" y="904" class="ts">b</text>
+  <text x="105" y="930" class="s">remaining bits</text>
+  <text x="220" y="930" class="s">log2(SETS)</text>
+  <text x="290" y="930" class="s">log2(LINE/4)</text>
+  <text x="335" y="930" class="s">2</text>
+
+  <!-- index to the arrays -->
+  <polyline points="220,915 220,960 400,960" class="d" marker-end="url(#a)"/>
+  <text x="300" y="955" class="s">set select</text>
+
+  <!-- tag / state arrays: way 0 and way W-1 -->
+  <rect x="400" y="945" width="190" height="56" class="box"/>
+  <text x="495" y="962" class="t">way 0: valid | dirty | age | tag</text>
+  <text x="495" y="977" class="s">valid, dirty, age: packed vectors</text>
+  <text x="495" y="991" class="s">age 0 = MRU ... WAYS-1 = LRU</text>
+  <text x="495" y="1015" class="t">...</text>
+  <rect x="400" y="1022" width="190" height="40" class="box"/>
+  <text x="495" y="1046" class="t">way W-1: valid | dirty | age | tag</text>
+
+  <!-- comparators -->
+  <circle cx="640" cy="973" r="15" class="box"/>
+  <text x="640" y="977" class="t">=</text>
+  <circle cx="640" cy="1042" r="15" class="box"/>
+  <text x="640" y="1046" class="t">=</text>
+  <line x1="590" y1="973" x2="625" y2="973" class="d" marker-end="url(#a)"/>
+  <line x1="590" y1="1042" x2="625" y2="1042" class="d" marker-end="url(#a)"/>
+  <polyline points="105,915 105,1090 610,1090 610,1052 626,1050" class="d" marker-end="url(#a)"/>
+  <polyline points="610,1090 610,985 626,981" class="d"/>
+  <circle cx="610" cy="1052" r="2.6" class="dot"/>
+  <text x="360" y="1085" class="s">req tag</text>
+  <line x1="655" y1="973" x2="700" y2="973" class="c" marker-end="url(#ac)"/>
+  <line x1="655" y1="1042" x2="700" y2="1042" class="c" marker-end="url(#ac)"/>
+  <text x="678" y="966" class="sc">hit_0</text>
+  <text x="678" y="1035" class="sc">hit_W-1</text>
+  <rect x="700" y="958" width="70" height="100" class="cbox"/>
+  <text x="735" y="995" class="t">OR / way</text>
+  <text x="735" y="1010" class="t">encode</text>
+  <text x="735" y="1030" class="s">hit, hit_line</text>
+
+  <!-- data array -->
+  <rect x="400" y="1110" width="190" height="56" class="box"/>
+  <text x="495" y="1130" class="t">data array</text>
+  <text x="495" y="1146" class="s">LINES x LINE/4 words, async read</text>
+  <text x="495" y="1159" class="s">write: byte enables on rising edge</text>
+  <polyline points="290,915 290,1138 400,1138" class="d" marker-end="url(#a)"/>
+  <text x="345" y="1133" class="s">word off</text>
+  <!-- way mux -->
+  <polygon points="640,1105 660,1115 660,1165 640,1175" class="mux"/>
+  <line x1="590" y1="1138" x2="640" y2="1138" class="d" marker-end="url(#a)"/>
+  <polyline points="735,1058 735,1095 650,1095 650,1110" class="c" marker-end="url(#ac)"/>
+  <text x="742" y="1090" class="lc">hit_line</text>
+  <line x1="660" y1="1140" x2="800" y2="1140" class="d" marker-end="url(#a)"/>
+  <text x="730" y="1134" class="s">cpu_rdata</text>
+  <text x="800" y="1135" class="tl">to Load align (MEM) and</text>
+  <text x="800" y="1149" class="tl">to the AMO ALU (same cycle)</text>
+  <!-- write data -->
+  <polyline points="380,1195 380,1155 400,1155" class="d" marker-end="url(#a)"/>
+  <text x="300" y="1210" class="s">cpu_wdata + cpu_be (store / AMO new value), dirty := 1</text>
+
+  <!-- ready / stall -->
+  <polyline points="770,1000 830,1000" class="c" marker-end="url(#ac)"/>
+  <rect x="830" y="980" width="130" height="42" class="cbox"/>
+  <text x="895" y="997" class="t">cpu_ready =</text>
+  <text x="895" y="1012" class="s">state==IDLE &amp;&amp; req &amp;&amp; hit</text>
+  <polyline points="960,1001 990,1001 990,880 1075,880" class="c" marker-end="url(#ac)"/>
+  <text x="1080" y="884" class="lc">dmem_ready (main diagram) -&gt; mem_stall</text>
+
+  <!-- victim select -->
+  <rect x="830" y="1040" width="130" height="50" class="cbox"/>
+  <text x="895" y="1058" class="t">Victim select</text>
+  <text x="895" y="1072" class="s">1st invalid way, else</text>
+  <text x="895" y="1084" class="s">way with age == WAYS-1</text>
+  <polyline points="590,1050 610,1050" class="c"/>
+
+  <!-- FSM -->
+  <rect x="1000" y="900" width="470" height="215" class="cbox"/>
+  <text x="1235" y="918" class="t">Controller FSM (state_o, sampled for coverage)</text>
+  <rect x="1020" y="990" width="60" height="28" class="box"/><text x="1050" y="1008" class="t">IDLE</text>
+  <rect x="1140" y="930" width="60" height="28" class="box"/><text x="1170" y="948" class="t">WB</text>
+  <rect x="1140" y="1040" width="60" height="28" class="box"/><text x="1170" y="1058" class="t">RF</text>
+  <rect x="1300" y="990" width="60" height="28" class="box"/><text x="1330" y="1008" class="t">FSCAN</text>
+  <rect x="1405" y="930" width="55" height="28" class="box"/><text x="1432" y="948" class="t">FWB</text>
+  <rect x="1405" y="1040" width="55" height="28" class="box"/><text x="1432" y="1058" class="t">DONE</text>
+  <line x1="1070" y1="990" x2="1138" y2="950" class="d" marker-end="url(#a)"/>
+  <text x="1082" y="958" class="s">miss, dirty</text>
+  <line x1="1080" y1="1015" x2="1138" y2="1046" class="d" marker-end="url(#a)"/>
+  <text x="1092" y="1046" class="s">miss, clean</text>
+  <line x1="1170" y1="958" x2="1170" y2="1038" class="d" marker-end="url(#a)"/>
+  <text x="1203" y="985" class="s">victim</text>
+  <text x="1203" y="996" class="s">written</text>
+  <polyline points="1140,1062 1035,1062 1035,1020" class="d" marker-end="url(#a)"/>
+  <text x="1085" y="1077" class="s">line filled (request then hits)</text>
+  <line x1="1080" y1="1004" x2="1298" y2="1004" class="d" marker-end="url(#a)"/>
+  <text x="1255" y="998" class="s">flush_req</text>
+  <line x1="1360" y1="996" x2="1403" y2="950" class="d" marker-end="url(#a)"/>
+  <line x1="1410" y1="958" x2="1365" y2="1006" class="d" marker-end="url(#a)"/>
+  <text x="1352" y="965" class="s">dirty</text>
+  <line x1="1360" y1="1012" x2="1403" y2="1050" class="d" marker-end="url(#a)"/>
+  <text x="1362" y="1045" class="s">last</text>
+  <polyline points="1432,1068 1432,1088 1060,1088 1060,1020" class="d" marker-end="url(#a)"/>
+  <text x="1300" y="1084" class="s">flush_req released</text>
+  <text x="1235" y="1100" class="s">WB / RF / FWB move one word per mem_ready: a line costs LAT + LINE/4 - 1 cycles</text>
+  <text x="1235" y="1111" class="s">16 legal transitions, all exercised by verification/cache_ut (16/16)</text>
+
+  <!-- memory side -->
+  <rect x="1000" y="1135" width="210" height="58" class="box"/>
+  <text x="1105" y="1153" class="t">mem_model.sv</text>
+  <text x="1105" y="1168" class="s">non-sequential: LAT cycles (mem_latency)</text>
+  <text x="1105" y="1182" class="s">addr = previous + 4: 1 cycle</text>
+  <rect x="1265" y="1135" width="195" height="58" class="box"/>
+  <text x="1362" y="1158" class="t">Data SRAM (dmem.sv)</text>
+  <text x="1362" y="1174" class="s">1 MiB, dumped after flush</text>
+  <line x1="1210" y1="1158" x2="1263" y2="1158" class="d" marker-end="url(#a)"/>
+  <line x1="1263" y1="1172" x2="1212" y2="1172" class="d" marker-end="url(#a)"/>
+  <line x1="1120" y1="1115" x2="1120" y2="1133" class="d" marker-end="url(#a)"/>
+  <text x="1125" y="1128" class="l">mem_req / we / addr / wdata</text>
+  <line x1="1040" y1="1135" x2="1040" y2="1117" class="d" marker-end="url(#a)"/>
+  <text x="1036" y="1128" class="l" text-anchor="end">rdata, ready</text>
+  <text x="1000" y="1212" class="l">flush (testbench, after halt, before the SRAM dump): FSCAN visits every line, FWB writes back the dirty ones.</text>
+  <text x="1000" y="1226" class="l">flush_cycles is reported in stats.json and is not part of cycle_count.txt (REQ-4.2: reset to program completion).</text>
+  </g>
+</svg>
