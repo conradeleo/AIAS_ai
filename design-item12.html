@@ -430,7 +430,8 @@ bash optional/vs_opensource/run.sh report --root optional/vs_opensource/results_
 <li>Rocket：(908 − 298) ÷ 96 ≈ 6.35</li>
 <li>CVA6：(296 − 80) ÷ 96 = 2.25</li>
 </ul>
-<p>區間裡也有取指令與存結果的開銷，所以這是「每多一條 MUL 多付多少」，不是純粹的乘法器延遲。
+<p>這是「每多一條 MUL 多付多少」，不是純粹的乘法器延遲。微基準是只跑一次的直線程式，Rocket 和 CVA6 的指令要經過 I-cache，每 16 條就要抓一條新的 cache line；Own 是 1 拍的 scratchpad，沒有這個成本。
+- <strong>抓指令有多貴，看同一份 REPORT 的 load-use 微基準</strong>：gap 0 → gap 4 多了 256 條 <code>addi</code>，Rocket 多 1,367 − 531 = 836 拍（每條 3.27 拍），CVA6 多 871 − 312 = 559 拍（每條 2.18 拍），Own 每條 1.00 拍。CVA6 的 MUL 斜率 2.25 和它的 <code>addi</code> 斜率 2.18 幾乎一樣，表示在這個微基準裡 CVA6 的 MUL 成本幾乎全是抓指令。所以 Rocket 的 6.35 也混了抓指令，不能直接當乘法器延遲。
 - <strong>load-use。</strong> Own 從間隔 0 到 1 多了 64 條指令，cycle 卻不變（224）：多出來的指令剛好填掉 load-use 的空拍。</p>
 <h3 id="_6">對照實驗</h3>
 <table>
@@ -549,7 +550,7 @@ bne  a5,a0,loop
 </ul>
 <p><strong>Rocket 為什麼最慢：MUL。</strong></p>
 <ul>
-<li>Rocket v1.6 的 <code>WithRV32</code> 設定 <code>mulUnroll = 8</code>：每拍算 8 bit，32 bit 要 4 輪（<code>Multiplier.scala</code> 的 <code>minMulLatency = w / mulUnroll</code>），再加上回寫的 1 拍與取指令的開銷。這和微基準量到的每條約 6.35 拍一致。</li>
+<li>Rocket v1.6 的 <code>WithRV32</code> 設定 <code>mulUnroll = 8</code>：每拍算 8 bit，32 bit 要 4 輪（<code>Multiplier.scala</code> 的 <code>minMulLatency = w / mulUnroll</code>），再加上 done / 寫回。照原始碼逐拍推算，MUL 在 EX 送出後約第 6 拍，下一條才能用到結果；相依的連續 MUL 因此每條約 6 拍，MUL 卡住管線時前端可以在背景抓指令，所以微基準的 6.35 大部分應是乘法器本身。這是推算，還沒在 Rocket 波形上確認；確認用的微基準（直線 ADD 對照組、I-cache 已熱的迴圈、用 / 不用結果）已經寫好，待在 Rocket 環境執行。</li>
 <li>分支方面，Rocket 有 BTB，在 IF 就轉向。關掉預測器多 91,932 拍，約每個 taken branch 2.8 拍，代表預設時分支幾乎不花錢。</li>
 <li>用 model 重建：BTB 前端（<code>--bp bht</code>）加上每個 MUL 多 5~5.35 拍，得到 406,008~417,476，實測 413,330 落在範圍內（−1.8%~+1.0%）。</li>
 </ul>
@@ -592,6 +593,7 @@ bne  a5,a0,loop
 <li>只驗證了 GEMM 32³ 一個 workload 的重建；其他 workload 只有精確的帳，沒有歸因。</li>
 <li>重建得上只證明這組解釋說得通，不證明是唯一解。</li>
 <li>重建用到的 <code>--mul-cycles</code>、<code>--profile-region</code> 還在個人分支，沒有合併進團隊 repo。</li>
+<li>Rocket 每條 MUL 的成本目前是「原始碼推算 + GEMM 反推」，微基準 6.35 含抓指令成本；直接量測（Rocket 波形、熱迴圈微基準）還沒跑。</li>
 <li>頻率：Own 的 STA 最慢路徑約 1.885 ns（加 setup 約 1.925 ns），而且就在乘法器上。Rocket 迭代乘法器的目的就是縮短這條路徑，換更高頻率。所以 cycle 數少不等於實際執行比較快，這份比較不做這個結論。</li>
 </ul>
 <h3 id="_13">證據</h3>
@@ -606,7 +608,7 @@ bne  a5,a0,loop
 <li>先講怎麼讓比較公平：同一個 <code>kernel.o</code>、指令數相同、單發射。</li>
 <li>給總表。</li>
 <li>用 GEMM 內迴圈 7 條指令解釋每圈拍數。</li>
-<li>CVA6 差在分支（BHT 關掉不變），Rocket 差在 MUL（6.35 拍）。</li>
+<li>CVA6 差在分支（BHT 關掉不變），Rocket 差在 MUL（原始碼推算約 6 拍；微基準 6.35 含抓指令，待熱迴圈實驗確認）。</li>
 <li>講「我們寫錯又改正」的四件事。</li>
 <li>最後講頻率：cycle 少不代表比較快。</li>
 </ol></main>
